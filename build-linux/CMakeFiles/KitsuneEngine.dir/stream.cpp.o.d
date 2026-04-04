@@ -117,6 +117,12 @@ CMakeFiles/KitsuneEngine.dir/stream.cpp.o: \
  /usr/include/c++/13/pstl/glue_algorithm_defs.h \
  /usr/include/c++/13/pstl/execution_defs.h \
  /mnt/c/Users/Terrah/Documents/GitHub/Lua-Kitsune/luawchar.h \
+ /mnt/c/Users/Terrah/Documents/GitHub/Lua-Kitsune/miniz.h \
+ /usr/include/time.h /usr/include/x86_64-linux-gnu/bits/time.h \
+ /usr/include/x86_64-linux-gnu/bits/timex.h \
+ /usr/include/x86_64-linux-gnu/bits/types/struct_tm.h \
+ /usr/include/x86_64-linux-gnu/bits/types/struct_itimerspec.h \
+ /usr/include/assert.h \
  /mnt/c/Users/Terrah/Documents/GitHub/Lua-Kitsune/streammemory.h \
  /mnt/c/Users/Terrah/Documents/GitHub/Lua-Kitsune/streamfile.h \
  /mnt/c/Users/Terrah/Documents/GitHub/Lua-Kitsune/streamshmemory.h \
