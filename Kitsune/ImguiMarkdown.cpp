@@ -248,7 +248,9 @@ void ParseContentIntoNodes(MarkdownResource* md) {
 		if (llen >= 3 && line[0] == '`' && line[1] == '`' && line[2] == '`') {
 			if (!inFence) {
 				inFence = true;
-				fenceStart = (uint32_t)(line + 3 - base);
+				// fenceStart points to the first byte of the next line,
+				// skipping the opening ``` and any language identifier on this line.
+				fenceStart = i;
 			}
 			else {
 				uint32_t fenceEnd = lineStart > 0 ? lineStart - 1 : 0;
@@ -299,7 +301,7 @@ void ParseContentIntoNodes(MarkdownResource* md) {
 		// Blockquote
 		if (line[0] == '>') {
 			uint32_t textStart = lineStart + 1;
-			if (textStart < end && base[textStart] == ' ') textStart++;
+			if (textStart < end&& base[textStart] == ' ') textStart++;
 			MarkdownNode n = {};
 			n.type = MD_BLOCKQUOTE;
 			n.offset = textStart;
@@ -315,7 +317,10 @@ void ParseContentIntoNodes(MarkdownResource* md) {
 			while (sp < llen && line[sp] == ' ') sp++;
 			if (sp < llen && (line[sp] == '-' || line[sp] == '*') &&
 				sp + 1 < llen && line[sp + 1] == ' ') {
-				uint32_t textStart = lineStart + sp + 2;
+				// Skip marker and all following spaces (e.g. "*   text" -> "text")
+				uint32_t after = sp + 1;
+				while (after < llen && line[after] == ' ') after++;
+				uint32_t textStart = lineStart + after;
 				MarkdownNode n = {};
 				n.type = MD_LIST_UL;
 				n.offset = textStart;
@@ -431,181 +436,132 @@ void ParseContentIntoNodes(MarkdownResource* md) {
 // RenderFromNodes helpers
 // ---------------------------------------------------------------------------
 
-// Emit one word-wrapped word using ImGui's draw list directly at the current
-// cursor, advancing the cursor. Returns the new x offset within the line.
-// Returns true if a newline was inserted before drawing (word didn't fit).
-static bool emit_word(const char* word, int len, float startX, float wrapWidth,
-	ImU32 color, ImFont* font, float fontSize, float lineHeight,
-	float* cursorX, float* cursorY) {
-	float wordW = font->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, word, word + len).x;
-	float spaceW = font->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, " ", nullptr).x;
-
-	bool wrapped = false;
-	// Wrap if the word (plus a space if not at line start) would exceed wrapWidth
-	float needed = (*cursorX > startX ? spaceW : 0.0f) + wordW;
-	if (*cursorX > startX && *cursorX + needed > wrapWidth) {
-		*cursorX = startX;
-		*cursorY += lineHeight;
-		wrapped = true;
-	}
-	else if (*cursorX > startX) {
-		*cursorX += spaceW;
-	}
-
-	ImVec2 screenOrigin = ImGui::GetWindowPos();
-	screenOrigin.x += ImGui::GetScrollX();
-	screenOrigin.y -= ImGui::GetScrollY();
-	// Actually use GetCursorScreenPos baseline by adding window scroll offset
-	ImVec2 drawPos = ImGui::GetCursorScreenPos();
-	// Correct: draw at (cursorX, cursorY) relative to the window content area
-	ImVec2 winPos = ImGui::GetWindowPos();
-	drawPos.x = winPos.x - ImGui::GetScrollX() + *cursorX;
-	drawPos.y = winPos.y - ImGui::GetScrollY() + *cursorY;
-
-	ImGui::GetWindowDrawList()->AddText(font, fontSize, drawPos, color, word, word + len);
-	*cursorX += wordW;
-	return wrapped;
+// Returns the index of the first node after lineIdx that is not a span node.
+static int next_line_node(MarkdownResource* md, int lineIdx) {
+    int i = lineIdx + 1;
+    while (i < md->mdNodeCount && md->mdNodes[i].type >= MD_SPAN_TEXT)
+        i++;
+    return i;
 }
 
-// Word-wrap a span of text into the available width, drawing directly via
-// the draw list. Advances *cursorX and *cursorY.
-static void wrap_span_text(const char* text, int len, float startX, float wrapWidth,
-	ImU32 color, ImFont* font, float fontSize, float lineHeight,
-	float* cursorX, float* cursorY) {
-	const char* p = text;
-	const char* end = text + len;
-	while (p < end) {
-		// Skip spaces (use them only as wrap opportunities)
-		const char* wordStart = p;
-		while (p < end && *p != ' ' && *p != '\n') p++;
-		int wordLen = (int)(p - wordStart);
-		if (wordLen > 0)
-			emit_word(wordStart, wordLen, startX, wrapWidth, color, font, fontSize, lineHeight, cursorX, cursorY);
-		// Handle explicit newlines
-		if (p < end && *p == '\n') {
-			*cursorX = startX;
-			*cursorY += lineHeight;
-			p++;
-		}
-		else if (p < end && *p == ' ') {
-			p++; // consume space — the gap is added by emit_word on next word
-		}
-	}
-}
-
+// Draws the background rect for an inline code span, then the text.
 static void render_inline_code_bg(const char* base, uint32_t offset, uint32_t len) {
-	ImVec2 pos = ImGui::GetCursorScreenPos();
-	ImVec2 size = ImGui::CalcTextSize(base + offset, base + offset + len);
-	ImGui::GetWindowDrawList()->AddRectFilled(
-		ImVec2(pos.x - 2, pos.y),
-		ImVec2(pos.x + size.x + 2, pos.y + size.y),
-		IM_COL32(60, 60, 60, 200), 3.0f);
-	ImGui::TextUnformatted(base + offset, base + offset + len);
+    ImVec2 pos = ImGui::GetCursorScreenPos();
+    ImVec2 size = ImGui::CalcTextSize(base + offset, base + offset + len);
+    ImGui::GetWindowDrawList()->AddRectFilled(
+        ImVec2(pos.x - 2, pos.y),
+        ImVec2(pos.x + size.x + 2, pos.y + size.y),
+        IM_COL32(60, 60, 60, 200), 3.0f);
+    ImGui::TextUnformatted(base + offset, base + offset + len);
 }
 
+// Renders text with word-wrap using the same technique as imgui_markdown:
+// CalcWordWrapPositionA gives the split point for the available width,
+// then we TextUnformatted that chunk and loop for the rest at full width.
+// Returns whether any text was rendered (so the caller can SameLine before the next span).
+static bool render_text_wrapped(const char* text, const char* textEnd) {
+	float scale = ImGui::GetIO().FontGlobalScale;
+	float widthLeft = ImGui::GetContentRegionAvail().x;
+	if (widthLeft <= 0.0f)
+		widthLeft = ImGui::GetWindowSize().x;
+
+	const char* endLine = ImGui::GetFont()->CalcWordWrapPositionA(scale, text, textEnd, widthLeft);
+	if (endLine <= text)
+		endLine = text + 1;
+
+	ImGui::TextUnformatted(text, endLine);
+
+	while (endLine < textEnd) {
+		text = endLine;
+		if (*text == ' ')
+			text++;
+		widthLeft = ImGui::GetContentRegionAvail().x;
+		endLine = ImGui::GetFont()->CalcWordWrapPositionA(scale, text, textEnd, widthLeft);
+		if (endLine <= text)
+			endLine = text + 1;
+		ImGui::TextUnformatted(text, endLine);
+	}
+	return true;
+}
+
+// Renders all span nodes following lineIdx.
+// Uses CalcWordWrapPositionA (same as imgui_markdown) so mixed bold/italic/normal
+// text wraps correctly. SameLine(0,0) is used between spans as long as the
+// previous widget was a single-line TextUnformatted (which it always is here).
 static void render_spans(MarkdownResource* md, ImguiWindowContext* ctx, int lineIdx) {
 	const char* base = md->mdContent;
 	int i = lineIdx + 1;
+	bool first = true;
+			while (i < md->mdNodeCount && md->mdNodes[i].type >= MD_SPAN_TEXT) {
+				const MarkdownNode& n = md->mdNodes[i];
+				if (!first)
+					ImGui::SameLine(0, 0);
+				first = false;
 
-	// Count spans for this line
-	int spanCount = 0;
-	{
-		int j = i;
-		while (j < md->mdNodeCount && md->mdNodes[j].type >= MD_SPAN_TEXT) { spanCount++; j++; }
-	}
-
-	// Fast path: single plain text span — use TextWrapped which is simple and correct
-	if (spanCount == 1 && md->mdNodes[i].type == MD_SPAN_TEXT) {
-		const MarkdownNode& n = md->mdNodes[i];
-		ImGui::PushTextWrapPos(0.0f);
-		ImGui::TextUnformatted(base + n.offset, base + n.offset + n.len);
-		ImGui::PopTextWrapPos();
-		return;
-	}
-
-	// Multi-span: word-wrap across all spans using direct draw list rendering.
-	// We record the cursor position at the start of the line, draw all spans
-	// word-wrapped, then advance the ImGui cursor past the total height.
-	ImFont* font = ImGui::GetFont();
-	float fontSize   = font->FontSize;
-	float lineHeight = fontSize + ImGui::GetStyle().ItemSpacing.y;
-	float wrapWidth  = ImGui::GetContentRegionAvail().x;
-	float startX     = ImGui::GetCursorPos().x;
-	float startY     = ImGui::GetCursorPos().y;
-	// Convert from window-local to content-local (accounting for window padding)
-	ImVec2 winPad = ImGui::GetStyle().WindowPadding;
-	startX = ImGui::GetCursorPos().x;
-	startY = ImGui::GetCursorPos().y;
-	wrapWidth = startX + wrapWidth;
-
-	float cx = startX;
-	float cy = startY;
-
-	ImU32 defaultColor = ImGui::GetColorU32(ImGuiCol_Text);
-
-	while (i < md->mdNodeCount && md->mdNodes[i].type >= MD_SPAN_TEXT) {
-		const MarkdownNode& n = md->mdNodes[i];
-		switch (n.type) {
-		case MD_SPAN_TEXT:
-			wrap_span_text(base + n.offset, (int)n.len, startX, wrapWidth,
-				defaultColor, font, fontSize, lineHeight, &cx, &cy);
-			break;
-		case MD_SPAN_BOLD: {
-			ImU32 col = IM_COL32(IMGUI_BOLD_FALLBACK_R * 255, IMGUI_BOLD_FALLBACK_G * 255,
-				IMGUI_BOLD_FALLBACK_B * 255, 255);
-			wrap_span_text(base + n.offset, (int)n.len, startX, wrapWidth,
-				col, font, fontSize, lineHeight, &cx, &cy);
-			break;
-		}
-		case MD_SPAN_ITALIC: {
-			ImU32 col = IM_COL32(IMGUI_ITALIC_FALLBACK_R * 255, IMGUI_ITALIC_FALLBACK_G * 255,
-				IMGUI_ITALIC_FALLBACK_B * 255, 255);
-			wrap_span_text(base + n.offset, (int)n.len, startX, wrapWidth,
-				col, font, fontSize, lineHeight, &cx, &cy);
-			break;
-		}
-		case MD_SPAN_CODE:
-			render_inline_code_bg(base, n.offset, n.len);
-			break;
-		case MD_SPAN_LINK: {
-			ImU32 col = IM_COL32(77, 179, 255, 255);
-			wrap_span_text(base + n.offset, (int)n.len, startX, wrapWidth,
-				col, font, fontSize, lineHeight, &cx, &cy);
-			break;
-		}
-		case MD_IMAGE: {
-			const ImguiTexture* tex = resolve_texture(ctx, base + n.urlOffset, (int)n.urlLen);
-			if (tex && tex->glId != 0) {
-				unsigned int glId = ResolveTextureGlId(tex->resource.luaId);
-				ImGui::Image((ImTextureID)(uintptr_t)glId,
-					ImVec2((float)tex->width, (float)tex->height));
+				switch (n.type) {
+				case MD_SPAN_TEXT:
+					render_text_wrapped(base + n.offset, base + n.offset + n.len);
+					break;
+				case MD_SPAN_BOLD:
+					ImguiPushFontStyle(IMGUI_STACK_BOLD, FONT_STYLE_BOLD,
+						IMGUI_BOLD_FALLBACK_R, IMGUI_BOLD_FALLBACK_G, IMGUI_BOLD_FALLBACK_B, IMGUI_BOLD_FALLBACK_A);
+					render_text_wrapped(base + n.offset, base + n.offset + n.len);
+					ImguiPopFontStyle(IMGUI_STACK_BOLD);
+					break;
+				case MD_SPAN_ITALIC:
+					ImguiPushFontStyle(IMGUI_STACK_ITALIC, FONT_STYLE_ITALIC,
+						IMGUI_ITALIC_FALLBACK_R, IMGUI_ITALIC_FALLBACK_G, IMGUI_ITALIC_FALLBACK_B, IMGUI_ITALIC_FALLBACK_A);
+					render_text_wrapped(base + n.offset, base + n.offset + n.len);
+					ImguiPopFontStyle(IMGUI_STACK_ITALIC);
+					break;
+				case MD_SPAN_CODE:
+					render_inline_code_bg(base, n.offset, n.len);
+					break;
+				case MD_SPAN_LINK: {
+					ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.3f, 0.7f, 1.0f, 1.0f));
+					render_text_wrapped(base + n.offset, base + n.offset + n.len);
+					ImGui::PopStyleColor();
+					if (ImGui::IsItemHovered()) {
+						ImGui::SetTooltip("%.*s", (int)n.urlLen, base + n.urlOffset);
+						if (ImGui::IsMouseReleased(0)) {
+							char url[2048];
+							int ulen = n.urlLen < 2047 ? (int)n.urlLen : 2047;
+							memcpy(url, base + n.urlOffset, ulen);
+							url[ulen] = '\0';
+							SDL_OpenURL(url);
+						}
+					}
+					ImVec2 rMin = ImGui::GetItemRectMin();
+					ImVec2 rMax = ImGui::GetItemRectMax();
+					ImGui::GetWindowDrawList()->AddLine(
+						ImVec2(rMin.x, rMax.y), ImVec2(rMax.x, rMax.y),
+						IM_COL32(77, 179, 255, 200), 1.0f);
+					break;
+				}
+				case MD_IMAGE: {
+					const ImguiTexture* tex = resolve_texture(ctx, base + n.urlOffset, (int)n.urlLen);
+					if (tex && tex->glId != 0) {
+						unsigned int glId = ResolveTextureGlId(tex->resource.luaId);
+						ImGui::Image((ImTextureID)(uintptr_t)glId,
+							ImVec2((float)tex->width, (float)tex->height));
+					}
+					else {
+						char buf[512];
+						int ilen = n.urlLen < 511 ? (int)n.urlLen : 511;
+						snprintf(buf, sizeof(buf), "[Image: %.*s]", ilen, base + n.urlOffset);
+						ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.6f, 0.6f, 0.6f, 1.0f));
+						render_text_wrapped(buf, buf + strlen(buf));
+						ImGui::PopStyleColor();
+					}
+					break;
+				}
+				default:
+					render_text_wrapped(base + n.offset, base + n.offset + n.len);
+					break;
+				}
+				i++;
 			}
-			else {
-				char buf[512];
-				int ilen = n.urlLen < 511 ? (int)n.urlLen : 511;
-				snprintf(buf, sizeof(buf), "[Image: %.*s]", ilen, base + n.urlOffset);
-				ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.6f, 0.6f, 0.6f, 1.0f));
-				ImGui::TextUnformatted(buf);
-				ImGui::PopStyleColor();
-			}
-			break;
 		}
-		default: break;
-		}
-		i++;
-	}
-
-	// Advance ImGui cursor past all the text we drew
-	float totalH = (cy - startY) + lineHeight;
-	ImGui::Dummy(ImVec2(wrapWidth - startX, totalH));
-}
-
-static int next_line_node(MarkdownResource* md, int idx) {
-	int i = idx + 1;
-	while (i < md->mdNodeCount && md->mdNodes[i].type >= MD_SPAN_TEXT)
-		i++;
-	return i;
-}
 
 // ---------------------------------------------------------------------------
 // RenderFromNodes
@@ -633,7 +589,7 @@ void RenderFromNodes(MarkdownResource* md, ImguiWindowContext* ctx, float w, flo
 		case MD_H3: {
 			float scale = (n.type == MD_H1) ? 1.8f : (n.type == MD_H2) ? 1.4f : 1.15f;
 			ImGui::SetWindowFontScale(scale);
-			ImGui::TextUnformatted(base + n.offset, base + n.offset + n.len);
+			render_spans(md, ctx, i);
 			ImGui::SetWindowFontScale(1.0f);
 			ImGui::Separator();
 			i = next_line_node(md, i);
@@ -648,7 +604,7 @@ void RenderFromNodes(MarkdownResource* md, ImguiWindowContext* ctx, float w, flo
 			size_t codeLen = n.len;
 			ImVec2 avail = ImGui::GetContentRegionAvail();
 			ImFont* font = ImGui::GetIO().FontDefault;
-			float fontSize   = font ? font->FontSize : ImGui::GetFontSize();
+			float fontSize = font ? font->FontSize : ImGui::GetFontSize();
 			float lineHeight = fontSize + ImGui::GetStyle().ItemSpacing.y;
 
 			// Size child to content
@@ -690,11 +646,13 @@ void RenderFromNodes(MarkdownResource* md, ImguiWindowContext* ctx, float w, flo
 		case MD_LIST_UL:
 		case MD_LIST_OL: {
 			float indent = n.level * 16.0f;
-			if (indent > 0.0f) ImGui::Indent(indent);
+			if (indent > 0.0f)
+				ImGui::Indent(indent);
 			ImGui::Bullet();
 			ImGui::SameLine(0, 4);
 			render_spans(md, ctx, i);
-			if (indent > 0.0f) ImGui::Unindent(indent);
+			if (indent > 0.0f)
+				ImGui::Unindent(indent);
 			i = next_line_node(md, i);
 			break;
 		}
@@ -720,90 +678,108 @@ void RenderFromNodes(MarkdownResource* md, ImguiWindowContext* ctx, float w, flo
 					md->mdNodes[runEnd].type >= MD_SPAN_TEXT))
 				runEnd++;
 
-			ImGuiTableFlags tflags = ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit;
-			if (ImGui::BeginTable("##mdtable", cols, tflags)) {
-				int j = i;
-				bool headerDone = false;
-				while (j < runEnd) {
-					if (md->mdNodes[j].type == MD_TABLE_SEP) {
-						j++;
-						continue;
-					}
-					if (md->mdNodes[j].type != MD_TABLE_ROW) {
-						j++;
-						continue;
-					}
+			// Count rows so we can give BeginChild a stable explicit height.
+				// AutoResizeY + HorizontalScrollbar can feedback-loop; explicit height avoids that.
+				int rowCount = 0;
+				for (int r = i; r < runEnd; r++)
+					if (md->mdNodes[r].type == MD_TABLE_ROW) rowCount++;
+				float rowH = ImGui::GetTextLineHeightWithSpacing()
+					+ ImGui::GetStyle().CellPadding.y * 2.0f;
+				float childH = rowCount * rowH
+					+ ImGui::GetStyle().ScrollbarSize        // room for h-scrollbar if needed
+					+ ImGui::GetStyle().FramePadding.y * 2.0f;
 
-					// One row
-					ImGui::TableNextRow();
-					ImGui::TableNextColumn();
-					j++; // skip the TABLE_ROW node itself
-
-					// Render spans for each cell, advancing column on TABLE_CELL
-					while (j < runEnd && md->mdNodes[j].type != MD_TABLE_ROW && md->mdNodes[j].type != MD_TABLE_SEP) {
-						if (md->mdNodes[j].type == MD_TABLE_CELL) {
-							ImGui::TableNextColumn();
+				// BeginChild is self-contained: its inner content width does NOT affect the
+				// parent window's content width, so PushTextWrapPos(0.0f) outside the child
+				// still resolves to the correct parent width for following paragraphs.
+				char childId[32];
+				snprintf(childId, sizeof(childId), "##mdtbl%d", i);
+				ImGui::BeginChild(childId, ImVec2(0.0f, childH), ImGuiChildFlags_None,
+					ImGuiWindowFlags_HorizontalScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+				ImGuiTableFlags tflags = ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg
+					| ImGuiTableFlags_SizingFixedFit;
+				if (ImGui::BeginTable("##mdtable", cols, tflags)) {
+					int j = i;
+					while (j < runEnd) {
+						if (md->mdNodes[j].type == MD_TABLE_SEP) {
 							j++;
 							continue;
 						}
-						// Span node
-						const MarkdownNode& sn = md->mdNodes[j];
-						switch (sn.type) {
-						case MD_SPAN_TEXT:
-							ImGui::TextUnformatted(base + sn.offset, base + sn.offset + sn.len);
-							break;
-						case MD_SPAN_BOLD:
-							// See render_spans for explanation — bold requires a separate
-							// bold TTF loaded into ctx->font_bold. Colour used as stand-in.
-							ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.85f, 0.4f, 1.0f));
-							ImGui::TextUnformatted(base + sn.offset, base + sn.offset + sn.len);
-							ImGui::PopStyleColor();
-							break;
-						case MD_SPAN_ITALIC:
-							// See render_spans for explanation — italic requires a separate
-							// italic TTF loaded into ctx->font_italic. Colour used as stand-in.
-							ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.75f, 0.75f, 0.75f, 1.0f));
-							ImGui::TextUnformatted(base + sn.offset, base + sn.offset + sn.len);
-							ImGui::PopStyleColor();
-							break;
-						case MD_SPAN_CODE:
-							render_inline_code_bg(base, sn.offset, sn.len);
-							break;
-						case MD_SPAN_LINK:
-							ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.3f, 0.7f, 1.0f, 1.0f));
-							ImGui::TextUnformatted(base + sn.offset, base + sn.offset + sn.len);
-							ImGui::PopStyleColor();
-							break;
-						case MD_IMAGE: {
-							const ImguiTexture* tex = resolve_texture(
-								ctx,
-								base + sn.urlOffset, (int)sn.urlLen);
-							if (tex && tex->glId != 0) {
-								unsigned int glId = ResolveTextureGlId(tex->resource.luaId);
-								ImGui::Image(
-									(ImTextureID)(uintptr_t)glId,
-									ImVec2((float)tex->width, (float)tex->height));
+						if (md->mdNodes[j].type != MD_TABLE_ROW) {
+							j++;
+							continue;
+						}
+
+						// One row
+						ImGui::TableNextRow();
+						ImGui::TableNextColumn();
+						j++; // skip the TABLE_ROW node itself
+
+						// Render spans for each cell, advancing column on TABLE_CELL
+						while (j < runEnd && md->mdNodes[j].type != MD_TABLE_ROW && md->mdNodes[j].type != MD_TABLE_SEP) {
+							if (md->mdNodes[j].type == MD_TABLE_CELL) {
+								ImGui::TableNextColumn();
+								j++;
+								continue;
 							}
-							else {
-								char buf[512];
-								int  ilen = sn.urlLen < 511 ? (int)sn.urlLen : 511;
-								snprintf(buf, sizeof(buf), "[Image: %.*s]", ilen, base + sn.urlOffset);
-								ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.6f, 0.6f, 0.6f, 1.0f));
-								ImGui::TextUnformatted(buf);
+							// Span node
+							const MarkdownNode& sn = md->mdNodes[j];
+							switch (sn.type) {
+							case MD_SPAN_TEXT:
+								ImGui::TextUnformatted(base + sn.offset, base + sn.offset + sn.len);
+								break;
+							case MD_SPAN_BOLD:
+								ImguiPushFontStyle(IMGUI_STACK_BOLD, FONT_STYLE_BOLD,
+									IMGUI_BOLD_FALLBACK_R, IMGUI_BOLD_FALLBACK_G, IMGUI_BOLD_FALLBACK_B, IMGUI_BOLD_FALLBACK_A);
+								ImGui::TextUnformatted(base + sn.offset, base + sn.offset + sn.len);
+								ImguiPopFontStyle(IMGUI_STACK_BOLD);
+								break;
+							case MD_SPAN_ITALIC:
+								ImguiPushFontStyle(IMGUI_STACK_ITALIC, FONT_STYLE_ITALIC,
+									IMGUI_ITALIC_FALLBACK_R, IMGUI_ITALIC_FALLBACK_G, IMGUI_ITALIC_FALLBACK_B, IMGUI_ITALIC_FALLBACK_A);
+								ImGui::TextUnformatted(base + sn.offset, base + sn.offset + sn.len);
+								ImguiPopFontStyle(IMGUI_STACK_ITALIC);
+								break;
+							case MD_SPAN_CODE:
+								render_inline_code_bg(base, sn.offset, sn.len);
+								break;
+							case MD_SPAN_LINK:
+								ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.3f, 0.7f, 1.0f, 1.0f));
+								ImGui::TextUnformatted(base + sn.offset, base + sn.offset + sn.len);
 								ImGui::PopStyleColor();
+								break;
+							case MD_IMAGE: {
+								const ImguiTexture* tex = resolve_texture(
+									ctx,
+									base + sn.urlOffset, (int)sn.urlLen);
+								if (tex && tex->glId != 0) {
+									unsigned int glId = ResolveTextureGlId(tex->resource.luaId);
+									ImGui::Image(
+										(ImTextureID)(uintptr_t)glId,
+										ImVec2((float)tex->width, (float)tex->height));
+								}
+								else {
+									char buf[512];
+									int ilen = sn.urlLen < 511 ? (int)sn.urlLen : 511;
+									snprintf(buf, sizeof(buf), "[Image: %.*s]", ilen, base + sn.urlOffset);
+									ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.6f, 0.6f, 0.6f, 1.0f));
+									ImGui::TextUnformatted(buf);
+									ImGui::PopStyleColor();
+								}
+								break;
 							}
-							break;
+							default:
+								ImGui::TextUnformatted(base + sn.offset, base + sn.offset + sn.len);
+								break;
+							}
+							j++;
 						}
-									 ImGui::TextUnformatted(base + sn.offset, base + sn.offset + sn.len);
-									 break;
-						}
-						j++;
 					}
-				}
-				ImGui::EndTable();
-			}
-			i = runEnd;
-			break;
+							ImGui::EndTable();
+						}
+						ImGui::EndChild();
+						i = runEnd;
+						break;
 		}
 		default:
 			i++;
@@ -811,10 +787,10 @@ void RenderFromNodes(MarkdownResource* md, ImguiWindowContext* ctx, float w, flo
 		}
 	}
 
-	}
+}
 
-	// ---------------------------------------------------------------------------
-	// Markdown.Parse(text|stream) -> luaId  |  Markdown.Destroy(luaId)
+// ---------------------------------------------------------------------------
+// Markdown.Parse(text|stream) -> luaId  |  Markdown.Destroy(luaId)
 // ---------------------------------------------------------------------------
 
 // Markdown.Parse(text|stream) -> integer luaId | nil
@@ -833,7 +809,7 @@ static int Markdown_Parse(int argc, const KitsuneVariable* argv,
 		return 1;
 	}
 	md->resource.type = RESOURCE_MARKDOWN;
-	md->resource.fn   = markdown_finalizer;
+	md->resource.fn = markdown_finalizer;
 
 	if (argv[0].type == KITSUNE_TSTRING) {
 		if (argv[0].length == 0) {
@@ -849,7 +825,7 @@ static int Markdown_Parse(int argc, const KitsuneVariable* argv,
 		}
 		memcpy(buf, argv[0].data, argv[0].length);
 		buf[argv[0].length] = '\0';
-		md->mdContent    = buf;
+		md->mdContent = buf;
 		md->mdContentLen = argv[0].length;
 		ParseContentIntoNodes(md);
 	}
@@ -871,7 +847,7 @@ static int Markdown_Parse(int argc, const KitsuneVariable* argv,
 		return 1;
 	}
 
-	r.type    = KITSUNE_TINTEGER;
+	r.type = KITSUNE_TINTEGER;
 	r.integer = md->resource.luaId;
 	setter(&r);
 	return 1;
@@ -889,7 +865,7 @@ static int Markdown_Destroy(int argc, const KitsuneVariable* argv,
 }
 
 void RegisterMarkdownFunctions() {
-	KitsuneRegisterFunction("Markdown.Parse",   Markdown_Parse,   nullptr);
+	KitsuneRegisterFunction("Markdown.Parse", Markdown_Parse, nullptr);
 	KitsuneRegisterFunction("Markdown.Destroy", Markdown_Destroy, nullptr);
 }
 
