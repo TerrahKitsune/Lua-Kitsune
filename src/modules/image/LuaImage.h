@@ -19,6 +19,7 @@ typedef struct LuaImage {
 	ImageTag* tags;          // kitsune_malloc'd array, may be NULL if tagCount == 0
 	int tagCount;
 	int tagCapacity;
+	int frameCount;          // frames in the decoded source (1 for still images); travels with the tags
 } LuaImage;
 
 LuaImage* lua_toimage(lua_State* L, int index);
@@ -28,6 +29,7 @@ LuaImage* lua_pushimage(lua_State* L);
 int Image_Open(lua_State* L);
 int Image_New(lua_State* L);
 int Image_FromBytes(lua_State* L);
+int Image_FromSvg(lua_State* L);
 
 // methods (img:X)
 int Image_GetMetadata(lua_State* L);

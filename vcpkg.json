@@ -14,6 +14,12 @@
     {
       "name": "libevent",
       "default-features": false
+    },
+    "libwebp",
+    {
+      "name": "libavif",
+      "default-features": false,
+      "features": ["dav1d"]
     }
   ]
 }

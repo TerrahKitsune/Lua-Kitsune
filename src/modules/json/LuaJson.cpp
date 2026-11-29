@@ -66,7 +66,7 @@ int Json_ToString(lua_State* L) {
 }
 
 int Json_New(lua_State* L) {
-	int      pretty = lua_isboolean(L, 1) ? lua_toboolean(L, 1) : 0;
+	int      pretty = lua_isboolean(L, 1) ? lua_toboolean(L, 1) : 1;
 	LuaJson* j      = lua_pushjson(L);
 	j->pretty       = pretty;
 	return 1;

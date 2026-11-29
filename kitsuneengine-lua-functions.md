@@ -2646,7 +2646,7 @@ Supported Lua types: `nil` → NULL, `boolean` → BOOLEAN, integer → BIGINT, 
 ## Json
 
 ```lua
-Json    Json.New(opt pretty)          -- primary constructor
+Json    Json.New(opt pretty)          -- primary constructor; pretty defaults to true
 value   Json.Null                     -- unique null sentinel (lightuserdata)
 value   Json.EmptyObject              -- unique empty-object sentinel (lightuserdata)
 string  json:Encode(value)
@@ -2660,7 +2660,7 @@ nil     json:Dispose()
 
 | Function | Description |
 |----------|-------------|
-| `New` | Create a new Json instance. Pass `true` for pretty-printed output (2 spaces per indent level) |
+| `New` | Create a new Json instance. Output is pretty-printed (2 spaces per indent level) by default; pass `false` for compact one-line output, e.g. for JSON Lines or line-based protocols. Only a boolean argument changes this |
 | `Json.Null` | The unique lightuserdata sentinel that encodes to/decodes from JSON `null`. Compare with `== Json.Null` |
 | `Json.EmptyObject` | The unique lightuserdata sentinel that encodes to/decodes from JSON `{}`. Only produced during decode when `SetEncodeEmptyObject(true)` is active. Compare with `== Json.EmptyObject` |
 | `Encode` | Encode a Lua value to a JSON string |
@@ -2678,7 +2678,7 @@ By default JSON `null` decodes to Lua `nil` — falsy, so coalescing with `or` w
 > **Some internal modules use the sentinel.** JSON decoded by the engine bridge (values passed from the host), Redis/RedisJSON and the MCP server use `nullAsSentinel = true`, so a JSON `null` arriving through those is already `Json.Null`. **Database NULLs are different:** SQL `NULL` from MySQL, Postgres, SQLite and DuckDB, and BSON null from MongoDB, come back as Lua `nil`, not `Json.Null`.
 
 ```lua
-local json = Json.New()
+local json = Json.New(false)  -- compact, so the outputs below fit on one line
 
 -- Default behaviour: null → nil (falsy, coalescing works)
 local t = json:Decode('{"value":null}')
@@ -2688,7 +2688,7 @@ print(t.value or "default")     -- "default"  ✓
 print(json:Encode(t))           -- []  (empty table encodes as array)
 
 -- SetDecodeNull(true): null → Json.Null (truthy, round-trip safe)
-local json2 = Json.New():SetDecodeNull(true)
+local json2 = Json.New(false):SetDecodeNull(true)
 local t2 = json2:Decode('{"value":null}')
 if t2.value == Json.Null then
     print("was null")           -- prints
@@ -2712,7 +2712,7 @@ By default an empty Lua table (`{}`) encodes as a JSON array (`[]`), which is in
 `Json.EmptyObject` is a distinct lightuserdata address from `Json.Null`. Both can coexist in the same instance.
 
 ```lua
-local json = Json.New()
+local json = Json.New(false)  -- compact, so the outputs below fit on one line
 json:SetEncodeEmptyObject(true)
 
 -- Empty table now encodes as {}
@@ -2731,7 +2731,7 @@ print(v == Json.Null)                   -- false
 print(json:Encode({meta = Json.EmptyObject}))  -- {"meta":{}}
 
 -- Chaining
-local j2 = Json.New():SetEncodeEmptyObject(true)
+local j2 = Json.New(false):SetEncodeEmptyObject(true)
 print(j2:Encode({}))                    -- {}
 
 -- Restore default ([] for empty tables)
@@ -2797,9 +2797,9 @@ print(t.name, t.scores[1])
 local t2 = Json.New():SetDecodeNull(true):Decode('{"x":null}')
 print(t2.x == Json.Null)   -- true
 
--- Pretty print
-local pretty = Json.New(true)
-print(pretty:Encode({a = 1, b = {2, 3}}))
+-- Compact, one line (the default is pretty-printed)
+local compact = Json.New(false)
+print(compact:Encode({a = 1, b = {2, 3}}))
 
 -- Stream encode
 local s = Stream.New()
@@ -3623,20 +3623,27 @@ string  FileSystem.GetSpecialFolder(opt csidl)   -- Windows only
 
 ## Image
 
-Pixel-level PNG loading/editing/saving, native to the engine (no external
-process, no window/OpenGL context required). Decoding uses `stb_image`;
-encoding uses `stb_image_write`; PNG `tEXt`/`iTXt` metadata tags are read and
-written by a small hand-rolled chunk reader/writer on top of both. `img` is
-an `Image` object returned by `Open`/`New`/`FromBytes`/`Crop`/`Resize`/`Clone`.
+Pixel-level image loading/editing and PNG saving, native to the engine (no external
+process, no window/OpenGL context required). Decoding uses `stb_image`, libwebp
+(WebP), libavif with dav1d (AVIF) and nanosvg (SVG); encoding uses
+`stb_image_write`; PNG `tEXt`/`iTXt` metadata tags are read and written by a
+small hand-rolled chunk reader/writer on top of both. `img` is an `Image` object
+returned by `Open`/`New`/`FromBytes`/`FromSvg`/`Crop`/`Resize`/`Clone`.
 
 Pixels are RGBA8 (straight, non-premultiplied alpha). Coordinates are
 0-indexed pixel coordinates (`x` = column, `y` = row, origin top-left) — not
-Lua's usual 1-indexed convention. `Open` / `FromBytes` decode PNG, JPEG, BMP, TGA, GIF (first frame), PSD, HDR, PIC and PNM (everything `stb_image` reads); **saving is PNG only**, and metadata tags are read from PNG input only.
+Lua's usual 1-indexed convention. `Open` / `FromBytes` decode PNG, JPEG, BMP, TGA, GIF, PSD, HDR, PIC and PNM (everything `stb_image` reads), WebP, AVIF and SVG, chosen by the data's leading bytes, not the file name. Every format decodes into the same RGBA8 buffer, so all methods work the same on any of them; **saving is PNG only**, and metadata tags are read from PNG input only.
+
+- **Animated** GIF, WebP and AVIF: `Open`/`FromBytes` take an optional 1-based `frame` (default 1) and return that frame as displayed (composited, not a raw delta); `GetMetadata().frames` gives the count. Still images ignore `frame`. A GIF is decoded whole to reach a frame (all frames in memory at once); WebP decodes the frames up to the one asked for; AVIF seeks to it.
+- **AVIF**: 10/12-bit and HDR images are converted to 8 bits per channel. Files missing boxes the spec requires are decoded anyway.
+- **SVG**: rendered at its declared size (`width`/`height`, else the `viewBox`, else the drawing's bounds) by `Open`/`FromBytes`, or at a chosen size by `FromSvg`; the result is a bitmap. Rendered sizes are limited to 16384 px per side. nanosvg supports paths, basic shapes, strokes, gradients, transforms and CSS `<style>` declarations, but not `<use>`, `<text>`, filters, masks or clipping; `currentColor` is drawn black, and colour names nanosvg doesn't know are drawn grey.
+- **Build switches**: WebP and AVIF are optional at build time (CMake `KITSUNE_WEBP` / `KITSUNE_AVIF`, both on with `KITSUNE_ALL`; always on in the Windows build). A build without one still recognises the format and fails with `built without WebP support` / `built without AVIF support`. SVG is always available.
 
 ```lua
-Image  Image.Open(path)
+Image  Image.Open(path, opt frame)
 Image  Image.New(width, height)
-Image  Image.FromBytes(data)
+Image  Image.FromBytes(data, opt frame)
+Image  Image.FromSvg(data, opt width, opt height)
 
 table  img:GetMetadata()
        img:SetMetadata(key, value)
@@ -3696,10 +3703,11 @@ table  img:ExtractPalette(opt n)
 
 | Function | Description |
 |----------|-------------|
-| `Open` | Decodes an image file (PNG, JPEG, BMP, …) from disk into a new `Image`. Raises a Lua error if the file cannot be read or decoded |
+| `Open` | Decodes an image file (PNG, JPEG, GIF, WebP, AVIF, SVG, …) from disk into a new `Image`. `frame` (1-based, default 1) picks a frame of an animated GIF/WebP/AVIF; a frame past the end errors with the frame count; still images ignore it. Raises a Lua error if the file cannot be read or decoded |
 | `New` | Creates a blank, fully-transparent `width`x`height` canvas |
-| `FromBytes` | Decodes an image already held in memory (e.g. base64-decoded bytes) — no disk I/O |
-| `GetMetadata` | Returns `{ width, height, tags = { key = value, ... } }`. `tags` merges every `tEXt`/`iTXt` chunk found at decode time (last chunk for a given key wins); `zTXt` and compressed `iTXt` chunks are not read. Keys and values are UTF-8 (`tEXt` chunks are Latin-1 by spec and are converted) |
+| `FromBytes` | Decodes an image already held in memory (e.g. base64-decoded bytes) — no disk I/O. Same formats and `frame` as `Open` |
+| `FromSvg` | Renders SVG text at a chosen size. One of `width`/`height` given: the other follows the SVG's aspect ratio; both: the drawing is scaled to fit and centred (SVG's default `preserveAspectRatio`); neither: the declared size. Sizes are 1 to 16384; errors on data that isn't SVG |
+| `GetMetadata` | Returns `{ width, height, frames, tags = { key = value, ... } }`. `frames` is the number of frames in the decoded source (1 for still images and `New` canvases); `Crop`/`Resize`/`Clone`/flips/`Rotate90`/`PadCanvas` carry it over like the tags. `tags` merges every `tEXt`/`iTXt` chunk found at decode time (last chunk for a given key wins); `zTXt` and compressed `iTXt` chunks are not read. Keys and values are UTF-8 (`tEXt` chunks are Latin-1 by spec and are converted) |
 | `SetMetadata` | Sets (or overwrites) one tag. Tags are written as uncompressed UTF-8 `iTXt` chunks by `Save`/`ToBytes` |
 | `GetWidth` / `GetHeight` | Convenience accessors, equivalent to the fields on `GetMetadata()` |
 | `GetPixel` | Returns `r, g, b, a` (0-255) at `(x, y)`. Errors if out of bounds |
@@ -5203,6 +5211,88 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 This software also contains data derived from the Unicode Character Database, which is subject to the [Unicode, Inc. License Agreement](https://www.unicode.org/copyright.html).
 
 *License: [MIT](https://opensource.org/licenses/MIT)*
+
+---
+
+### libwebp
+
+**Copyright © 2010 Google Inc. All rights reserved.**
+
+Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:
+
+- Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.
+- Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.
+- Neither the name of Google nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+**Additional IP Rights Grant (Patents).** "These implementations" means the copyrightable works that implement the WebM codecs distributed by Google as part of the WebM Project. Google hereby grants to you a perpetual, worldwide, non-exclusive, no-charge, royalty-free, irrevocable (except as stated in this section) patent license to make, have made, use, offer to sell, sell, import, transfer, and otherwise run, modify and propagate the contents of these implementations of WebM, where such license applies only to those patent claims, both currently owned by Google and acquired in the future, licensable by Google that are necessarily infringed by these implementations of WebM. This grant does not include claims that would be infringed only as a consequence of further modification of these implementations. If you or your agent or exclusive licensee institute or order or agree to the institution of patent litigation or any other patent enforcement activity against any entity (including a cross-claim or counterclaim in a lawsuit) alleging that any of these implementations of WebM or any code incorporated within any of these implementations of WebM constitute direct or contributory patent infringement, or inducement of patent infringement, then any patent rights granted to you under this License for these implementations of WebM shall terminate as of the date such litigation is filed.
+
+*License: [BSD 3-Clause](https://opensource.org/licenses/BSD-3-Clause) with Google's patent grant*
+
+---
+
+### libavif
+
+**Copyright © 2019 Joe Drago. All rights reserved.**
+
+Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.
+2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+libavif's `src/obu.c` is from dav1d and its bundled libyuv code from libyuv; both are covered by the notices below.
+
+*License: [BSD 2-Clause](https://opensource.org/licenses/BSD-2-Clause)*
+
+---
+
+### dav1d
+
+**Copyright © 2018–2025 VideoLAN and dav1d authors. All rights reserved.**
+
+Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.
+2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+*License: [BSD 2-Clause](https://opensource.org/licenses/BSD-2-Clause)*
+
+---
+
+### libyuv
+
+**Copyright © 2011 The LibYuv Project Authors. All rights reserved.**
+
+Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:
+
+- Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.
+- Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.
+- Neither the name of Google nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+*License: [BSD 3-Clause](https://opensource.org/licenses/BSD-3-Clause)*
+
+---
+
+### nanosvg
+
+**Copyright © 2013–14 Mikko Mononen**
+
+This software is provided 'as-is', without any express or implied warranty. In no event will the authors be held liable for any damages arising from the use of this software.
+
+Permission is granted to anyone to use this software for any purpose, including commercial applications, and to alter it and redistribute it freely, subject to the following restrictions:
+
+1. The origin of this software must not be misrepresented; you must not claim that you wrote the original software. If you use this software in a product, an acknowledgment in the product documentation would be appreciated but is not required.
+2. Altered source versions must be plainly marked as such, and must not be misrepresented as being the original software.
+3. This notice may not be removed or altered from any source distribution.
+
+*License: [zlib License](https://zlib.net/zlib_license.html)*
 
 ---
 

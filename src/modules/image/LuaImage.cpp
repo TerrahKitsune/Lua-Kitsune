@@ -2,7 +2,10 @@
 #include "KitsuneFile.h"
 #include "text/LuaText.h"
 #include "miniz.h"
+#include <ctype.h>
+#include <limits.h>
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
 #include <stdint.h>
@@ -22,6 +25,22 @@
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "stb/stb_image_write.h"
 
+#define NANOSVG_IMPLEMENTATION
+#include "nanosvg/nanosvg.h"
+#define NANOSVGRAST_IMPLEMENTATION
+#include "nanosvg/nanosvgrast.h"
+
+#define SVG_MAX_SIDE 16384
+
+#ifdef KITSUNE_WEBP
+#include <webp/decode.h>
+#include <webp/demux.h>
+#endif
+
+#ifdef KITSUNE_AVIF
+#include <avif/avif.h>
+#endif
+
 LuaImage* lua_toimage(lua_State* L, int index) {
 	// luaL_checkudata already raises a Lua error (and never returns) on mismatch.
 	return (LuaImage*)luaL_checkudata(L, index, LUAIMAGE);
@@ -34,6 +53,7 @@ LuaImage* lua_pushimage(lua_State* L) {
 	luaL_getmetatable(L, LUAIMAGE);
 	lua_setmetatable(L, -2);
 	memset(img, 0, sizeof(LuaImage));
+	img->frameCount = 1;
 	return img;
 }
 
@@ -105,10 +125,11 @@ static size_t Latin1ToUtf8(const unsigned char* src, size_t len, char** out) {
 	return n;
 }
 
-static void CopyTags(LuaImage* dst, const LuaImage* src) {
+static void CopyMetadata(LuaImage* dst, const LuaImage* src) {
 	for (int i = 0; i < src->tagCount; i++) {
 		SetTag(dst, src->tags[i].key, strlen(src->tags[i].key), src->tags[i].value, strlen(src->tags[i].value));
 	}
+	dst->frameCount = src->frameCount;
 }
 
 static inline unsigned char ClampByte(int v) {
@@ -349,10 +370,335 @@ static unsigned char* EncodeWithTags(const LuaImage* img, size_t* outLen) {
 	return out;
 }
 
+// Decoding
+
+typedef struct DecodedFrame {
+	unsigned char* pixels; // RGBA8, straight alpha, kitsune_malloc'd
+	int width;
+	int height;
+	int frameCount;
+} DecodedFrame;
+
+static bool IsGif(const unsigned char* data, size_t len) {
+	return len >= 6 && (memcmp(data, "GIF87a", 6) == 0 || memcmp(data, "GIF89a", 6) == 0);
+}
+
+// stb_image composites every GIF frame (as displayed) into one buffer, so reaching
+// frame N costs all frames' memory at once.
+static bool DecodeGifFrame(const unsigned char* data, size_t len, int frame, DecodedFrame* out, char* err, size_t errSize) {
+	int w, h, frames, channels;
+	unsigned char* all = stbi_load_gif_from_memory(data, (int)len, NULL, &w, &h, &frames, &channels, 4);
+	if (!all) {
+		snprintf(err, errSize, "failed to decode (%s)", stbi_failure_reason());
+		return false;
+	}
+	if (frames > 1 && frame > frames) {
+		STBI_FREE(all);
+		snprintf(err, errSize, "frame %d is past the end (the image has %d frames)", frame, frames);
+		return false;
+	}
+
+	size_t frameBytes = (size_t)w * h * 4;
+	if (frames > 1) {
+		out->pixels = (unsigned char*)kitsune_malloc(frameBytes);
+		memcpy(out->pixels, all + frameBytes * (frame - 1), frameBytes);
+		STBI_FREE(all);
+	}
+	else {
+		out->pixels = all;
+	}
+	out->width = w;
+	out->height = h;
+	out->frameCount = frames;
+	return true;
+}
+
+static bool IsWebp(const unsigned char* data, size_t len) {
+	return len >= 12 && memcmp(data, "RIFF", 4) == 0 && memcmp(data + 8, "WEBP", 4) == 0;
+}
+
+#ifdef KITSUNE_WEBP
+// WebPAnimDecoder handles still and animated files alike. It composites frames in order,
+// so reaching frame N decodes the frames before it.
+static bool DecodeWebpFrame(const unsigned char* data, size_t len, int frame, DecodedFrame* out, char* err, size_t errSize) {
+	WebPAnimDecoderOptions options;
+	if (!WebPAnimDecoderOptionsInit(&options)) {
+		snprintf(err, errSize, "libwebp version mismatch");
+		return false;
+	}
+	options.color_mode = MODE_RGBA;
+	options.use_threads = 0;
+
+	WebPData webpData = { data, len };
+	WebPAnimDecoder* decoder = WebPAnimDecoderNew(&webpData, &options);
+	WebPAnimInfo info;
+	if (!decoder || !WebPAnimDecoderGetInfo(decoder, &info)) {
+		WebPAnimDecoderDelete(decoder);
+		snprintf(err, errSize, "failed to decode (not a valid WebP)");
+		return false;
+	}
+
+	int frames = (int)info.frame_count;
+	if (frames > 1 && frame > frames) {
+		WebPAnimDecoderDelete(decoder);
+		snprintf(err, errSize, "frame %d is past the end (the image has %d frames)", frame, frames);
+		return false;
+	}
+	int target = frames > 1 ? frame : 1;
+
+	uint8_t* canvas = NULL;
+	int timestamp;
+	for (int i = 0; i < target; i++) {
+		if (!WebPAnimDecoderGetNext(decoder, &canvas, &timestamp)) {
+			WebPAnimDecoderDelete(decoder);
+			snprintf(err, errSize, "failed to decode frame %d", i + 1);
+			return false;
+		}
+	}
+
+	out->width = (int)info.canvas_width;
+	out->height = (int)info.canvas_height;
+	out->frameCount = frames;
+	size_t bytes = (size_t)out->width * out->height * 4;
+	out->pixels = (unsigned char*)kitsune_malloc(bytes);
+	memcpy(out->pixels, canvas, bytes);
+	WebPAnimDecoderDelete(decoder);
+	return true;
+}
+#endif
+
+// AVIF is an ISO-BMFF file whose leading ftyp box names "avif" (still) or "avis" (sequence)
+// as its major or one of its compatible brands.
+static bool IsAvif(const unsigned char* data, size_t len) {
+	if (len < 16 || memcmp(data + 4, "ftyp", 4) != 0)
+		return false;
+	size_t boxEnd = ReadBE32(data);
+	if (boxEnd > len)
+		boxEnd = len;
+	for (size_t at = 8; at + 4 <= boxEnd; at += 4) {
+		if (at == 12)
+			continue; // minor version, not a brand
+		if (memcmp(data + at, "avif", 4) == 0 || memcmp(data + at, "avis", 4) == 0)
+			return true;
+	}
+	return false;
+}
+
+#ifdef KITSUNE_AVIF
+static bool AvifFailed(avifDecoder* decoder, avifResult result, const char* what, char* err, size_t errSize) {
+	snprintf(err, errSize, "failed to decode (%s: %s)", what, avifResultToString(result));
+	avifDecoderDestroy(decoder);
+	return false;
+}
+
+// Higher bit depths (10/12-bit, HDR) are converted down to 8 bits per channel.
+static bool DecodeAvifFrame(const unsigned char* data, size_t len, int frame, DecodedFrame* out, char* err, size_t errSize) {
+	avifDecoder* decoder = avifDecoderCreate();
+	if (!decoder) {
+		snprintf(err, errSize, "out of memory");
+		return false;
+	}
+	decoder->maxThreads = 1;
+	// Files in the wild often miss boxes the spec requires (e.g. pixi); decode them anyway.
+	decoder->strictFlags = AVIF_STRICT_DISABLED;
+
+	avifResult result = avifDecoderSetIOMemory(decoder, data, len);
+	if (result != AVIF_RESULT_OK)
+		return AvifFailed(decoder, result, "reading", err, errSize);
+	result = avifDecoderParse(decoder);
+	if (result != AVIF_RESULT_OK)
+		return AvifFailed(decoder, result, "parsing", err, errSize);
+
+	int frames = decoder->imageCount > 0 ? decoder->imageCount : 1;
+	if (frames > 1 && frame > frames) {
+		avifDecoderDestroy(decoder);
+		snprintf(err, errSize, "frame %d is past the end (the image has %d frames)", frame, frames);
+		return false;
+	}
+	result = avifDecoderNthImage(decoder, frames > 1 ? (uint32_t)(frame - 1) : 0);
+	if (result != AVIF_RESULT_OK)
+		return AvifFailed(decoder, result, "decoding the frame", err, errSize);
+
+	avifRGBImage rgb;
+	avifRGBImageSetDefaults(&rgb, decoder->image);
+	rgb.format = AVIF_RGB_FORMAT_RGBA;
+	rgb.depth = 8;
+	rgb.alphaPremultiplied = AVIF_FALSE;
+	rgb.rowBytes = rgb.width * 4;
+	rgb.pixels = (uint8_t*)kitsune_malloc((size_t)rgb.rowBytes * rgb.height);
+	result = avifImageYUVToRGB(decoder->image, &rgb);
+	if (result != AVIF_RESULT_OK) {
+		kitsune_free(rgb.pixels);
+		return AvifFailed(decoder, result, "converting to RGB", err, errSize);
+	}
+
+	out->pixels = rgb.pixels;
+	out->width = (int)rgb.width;
+	out->height = (int)rgb.height;
+	out->frameCount = frames;
+	avifDecoderDestroy(decoder);
+	return true;
+}
+#endif
+
+static bool StartsWith(const unsigned char* data, size_t len, size_t at, const char* prefix) {
+	size_t n = strlen(prefix);
+	return at + n <= len && memcmp(data + at, prefix, n) == 0;
+}
+
+// Position just past the first occurrence of token at or after from, or len when missing.
+static size_t SkipPast(const unsigned char* data, size_t len, size_t from, const char* token) {
+	size_t n = strlen(token);
+	for (size_t i = from; i + n <= len; i++) {
+		if (memcmp(data + i, token, n) == 0)
+			return i + n;
+	}
+	return len;
+}
+
+// SVG text: an optional BOM, whitespace, XML prolog, comments and DOCTYPE, then <svg.
+static bool IsSvg(const unsigned char* data, size_t len) {
+	size_t i = StartsWith(data, len, 0, "\xEF\xBB\xBF") ? 3 : 0;
+	while (i < len) {
+		while (i < len && (data[i] == ' ' || data[i] == '\t' || data[i] == '\r' || data[i] == '\n'))
+			i++;
+		if (StartsWith(data, len, i, "<svg"))
+			return i + 4 < len && (data[i + 4] == '>' || data[i + 4] == '/' || isspace(data[i + 4]));
+		if (StartsWith(data, len, i, "<?"))
+			i = SkipPast(data, len, i, "?>");
+		else if (StartsWith(data, len, i, "<!--"))
+			i = SkipPast(data, len, i, "-->");
+		else if (StartsWith(data, len, i, "<!DOCTYPE")) {
+			size_t close = SkipPast(data, len, i, ">");
+			size_t subset = SkipPast(data, len, i, "[");
+			i = subset < close ? SkipPast(data, len, subset, "]>") : close;
+		}
+		else
+			return false;
+	}
+	return false;
+}
+
+// nanosvg parses in place and needs a NUL terminator, so it gets a copy. It doesn't know
+// currentColor (it draws it grey), so that is drawn black, the colour a standalone SVG inherits.
+static char* CopySvgText(const unsigned char* data, size_t len) {
+	static const char from[] = "currentColor";
+	static const char to[] = "black";
+	char* text = (char*)kitsune_malloc(len + 1);
+	size_t n = 0;
+	for (size_t i = 0; i < len;) {
+		if (StartsWith(data, len, i, from)) {
+			memcpy(text + n, to, sizeof(to) - 1);
+			n += sizeof(to) - 1;
+			i += sizeof(from) - 1;
+		}
+		else
+			text[n++] = (char)data[i++];
+	}
+	text[n] = '\0';
+	return text;
+}
+
+// Renders SVG text at width x height; 0 for either means "follow the SVG's declared size",
+// keeping its aspect ratio when the other is given. Both given: the drawing is scaled to fit
+// and centred, as SVG's default preserveAspectRatio (xMidYMid meet) does.
+static bool RenderSvg(const unsigned char* data, size_t len, int width, int height, DecodedFrame* out, char* err, size_t errSize) {
+	char* text = CopySvgText(data, len);
+	NSVGimage* svg = nsvgParse(text, "px", 96.0f);
+	kitsune_free(text);
+	if (!svg) {
+		snprintf(err, errSize, "failed to parse the SVG");
+		return false;
+	}
+
+	float svgWidth = svg->width;
+	float svgHeight = svg->height;
+	if (!(svgWidth > 0.0f) || !(svgHeight > 0.0f)) {
+		nsvgDelete(svg);
+		snprintf(err, errSize, "the SVG has no size (no width/height, viewBox or content)");
+		return false;
+	}
+
+	double w = width > 0 ? width : (height > 0 ? (double)height * svgWidth / svgHeight : svgWidth);
+	double h = height > 0 ? height : (width > 0 ? (double)width * svgHeight / svgWidth : svgHeight);
+	if (w > SVG_MAX_SIDE + 0.5 || h > SVG_MAX_SIDE + 0.5) {
+		nsvgDelete(svg);
+		snprintf(err, errSize, "the SVG would render at %.0fx%.0f, over the %d px limit (Image.FromSvg can render it smaller)", w, h, SVG_MAX_SIDE);
+		return false;
+	}
+	out->width = w < 1.0 ? 1 : (int)(w + 0.5);
+	out->height = h < 1.0 ? 1 : (int)(h + 0.5);
+
+	NSVGrasterizer* rasterizer = nsvgCreateRasterizer();
+	if (!rasterizer) {
+		nsvgDelete(svg);
+		snprintf(err, errSize, "out of memory");
+		return false;
+	}
+	float scale = fminf(out->width / svgWidth, out->height / svgHeight);
+	float offsetX = (out->width - svgWidth * scale) / 2.0f;
+	float offsetY = (out->height - svgHeight * scale) / 2.0f;
+	out->pixels = (unsigned char*)kitsune_calloc((size_t)out->width * out->height * 4, 1);
+	nsvgRasterize(rasterizer, svg, offsetX, offsetY, scale, out->pixels, out->width, out->height, out->width * 4);
+	nsvgDeleteRasterizer(rasterizer);
+	nsvgDelete(svg);
+	out->frameCount = 1;
+	return true;
+}
+
+// Decodes any supported format to RGBA8. frame is 1-based; still images ignore it.
+static bool DecodeFrame(const unsigned char* data, size_t len, int frame, DecodedFrame* out, char* err, size_t errSize) {
+	if (IsGif(data, len))
+		return DecodeGifFrame(data, len, frame, out, err, errSize);
+	if (IsSvg(data, len))
+		return RenderSvg(data, len, 0, 0, out, err, errSize);
+	if (IsWebp(data, len)) {
+#ifdef KITSUNE_WEBP
+		return DecodeWebpFrame(data, len, frame, out, err, errSize);
+#else
+		snprintf(err, errSize, "built without WebP support");
+		return false;
+#endif
+	}
+	if (IsAvif(data, len)) {
+#ifdef KITSUNE_AVIF
+		return DecodeAvifFrame(data, len, frame, out, err, errSize);
+#else
+		snprintf(err, errSize, "built without AVIF support");
+		return false;
+#endif
+	}
+
+	int channels;
+	out->pixels = stbi_load_from_memory(data, (int)len, &out->width, &out->height, &channels, 4);
+	if (!out->pixels) {
+		snprintf(err, errSize, "failed to decode (%s)", stbi_failure_reason());
+		return false;
+	}
+	out->frameCount = 1;
+	return true;
+}
+
+static int CheckFrameArg(lua_State* L, int arg) {
+	lua_Integer frame = luaL_optinteger(L, arg, 1);
+	luaL_argcheck(L, frame >= 1 && frame <= INT_MAX, arg, "frame must be 1 or more");
+	return (int)frame;
+}
+
+static void PushDecodedImage(lua_State* L, const DecodedFrame* frame, const unsigned char* data, size_t len) {
+	LuaImage* img = lua_pushimage(L);
+	img->width = frame->width;
+	img->height = frame->height;
+	img->pixels = frame->pixels;
+	img->frameCount = frame->frameCount;
+	ScanTextChunks(data, len, img);
+}
+
 // Module-level constructors
 
 int Image_Open(lua_State* L) {
 	const char* path = luaL_checkstring(L, 1);
+	int frame = CheckFrameArg(L, 2);
 
 	FILE* f = kitsune_fopen(path, "rb");
 	if (!f)
@@ -372,18 +718,14 @@ int Image_Open(lua_State* L) {
 		return luaL_error(L, "Image.Open: failed reading '%s'", path);
 	}
 
-	int w, h, channels;
-	unsigned char* pixels = stbi_load_from_memory(buf, (int)size, &w, &h, &channels, 4);
-	if (!pixels) {
+	DecodedFrame decoded;
+	char err[256];
+	if (!DecodeFrame(buf, (size_t)size, frame, &decoded, err, sizeof(err))) {
 		kitsune_free(buf);
-		return luaL_error(L, "Image.Open: failed to decode '%s' (%s)", path, stbi_failure_reason());
+		return luaL_error(L, "Image.Open: '%s': %s", path, err);
 	}
 
-	LuaImage* img = lua_pushimage(L);
-	img->width = w;
-	img->height = h;
-	img->pixels = pixels;
-	ScanTextChunks(buf, (size_t)size, img);
+	PushDecodedImage(L, &decoded, buf, (size_t)size);
 	kitsune_free(buf);
 	return 1;
 }
@@ -400,17 +742,40 @@ int Image_New(lua_State* L) {
 int Image_FromBytes(lua_State* L) {
 	size_t len;
 	const char* data = luaL_checklstring(L, 1, &len);
+	int frame = CheckFrameArg(L, 2);
 
-	int w, h, channels;
-	unsigned char* pixels = stbi_load_from_memory((const unsigned char*)data, (int)len, &w, &h, &channels, 4);
-	if (!pixels)
-		return luaL_error(L, "Image.FromBytes: failed to decode (%s)", stbi_failure_reason());
+	DecodedFrame decoded;
+	char err[256];
+	if (!DecodeFrame((const unsigned char*)data, len, frame, &decoded, err, sizeof(err)))
+		return luaL_error(L, "Image.FromBytes: %s", err);
 
-	LuaImage* img = lua_pushimage(L);
-	img->width = w;
-	img->height = h;
-	img->pixels = pixels;
-	ScanTextChunks((const unsigned char*)data, len, img);
+	PushDecodedImage(L, &decoded, (const unsigned char*)data, len);
+	return 1;
+}
+
+static int CheckSvgSideArg(lua_State* L, int arg, const char* name) {
+	if (lua_isnoneornil(L, arg))
+		return 0;
+	lua_Integer side = luaL_checkinteger(L, arg);
+	if (side < 1 || side > SVG_MAX_SIDE)
+		return luaL_argerror(L, arg, lua_pushfstring(L, "%s must be 1 to %d", name, SVG_MAX_SIDE));
+	return (int)side;
+}
+
+int Image_FromSvg(lua_State* L) {
+	size_t len;
+	const char* data = luaL_checklstring(L, 1, &len);
+	int width = CheckSvgSideArg(L, 2, "width");
+	int height = CheckSvgSideArg(L, 3, "height");
+	if (!IsSvg((const unsigned char*)data, len))
+		return luaL_error(L, "Image.FromSvg: the data is not an SVG");
+
+	DecodedFrame decoded;
+	char err[256];
+	if (!RenderSvg((const unsigned char*)data, len, width, height, &decoded, err, sizeof(err)))
+		return luaL_error(L, "Image.FromSvg: %s", err);
+
+	PushDecodedImage(L, &decoded, (const unsigned char*)data, len);
 	return 1;
 }
 
@@ -419,12 +784,15 @@ int Image_FromBytes(lua_State* L) {
 int Image_GetMetadata(lua_State* L) {
 	LuaImage* img = lua_toimage(L, 1);
 
-	lua_createtable(L, 0, 3);
+	lua_createtable(L, 0, 4);
 	lua_pushstring(L, "width");
 	lua_pushinteger(L, img->width);
 	lua_settable(L, -3);
 	lua_pushstring(L, "height");
 	lua_pushinteger(L, img->height);
+	lua_settable(L, -3);
+	lua_pushstring(L, "frames");
+	lua_pushinteger(L, img->frameCount);
 	lua_settable(L, -3);
 
 	lua_pushstring(L, "tags");
@@ -508,7 +876,7 @@ int Image_Crop(lua_State* L) {
 		unsigned char* dst = out->pixels + (size_t)(row * w) * 4;
 		memcpy(dst, src, (size_t)w * 4);
 	}
-	CopyTags(out, img);
+	CopyMetadata(out, img);
 	return 1;
 }
 
@@ -540,7 +908,7 @@ int Image_Resize(lua_State* L) {
 				SetPxRaw(out, dx, dy, px[0], px[1], px[2], px[3]);
 			}
 		}
-		CopyTags(out, img);
+		CopyMetadata(out, img);
 		return 1;
 	}
 
@@ -568,7 +936,7 @@ int Image_Resize(lua_State* L) {
 			SetPxRaw(out, dx, dy, px[0], px[1], px[2], px[3]);
 		}
 	}
-	CopyTags(out, img);
+	CopyMetadata(out, img);
 	return 1;
 }
 
@@ -576,7 +944,7 @@ int Image_Clone(lua_State* L) {
 	LuaImage* img = lua_toimage(L, 1);
 	LuaImage* out = PushBlankImage(L, img->width, img->height);
 	memcpy(out->pixels, img->pixels, (size_t)img->width * img->height * 4);
-	CopyTags(out, img);
+	CopyMetadata(out, img);
 	return 1;
 }
 
@@ -1225,7 +1593,7 @@ int Image_FlipHorizontal(lua_State* L) {
 			SetPxRaw(out, x, y, px[0], px[1], px[2], px[3]);
 		}
 	}
-	CopyTags(out, img);
+	CopyMetadata(out, img);
 	return 1;
 }
 
@@ -1239,7 +1607,7 @@ int Image_FlipVertical(lua_State* L) {
 			SetPxRaw(out, x, y, px[0], px[1], px[2], px[3]);
 		}
 	}
-	CopyTags(out, img);
+	CopyMetadata(out, img);
 	return 1;
 }
 
@@ -1258,7 +1626,7 @@ int Image_Rotate90(lua_State* L) {
 			SetPxRaw(out, nx, ny, px[0], px[1], px[2], px[3]);
 		}
 	}
-	CopyTags(out, img);
+	CopyMetadata(out, img);
 	return 1;
 }
 
@@ -1280,7 +1648,7 @@ int Image_PadCanvas(lua_State* L) {
 		unsigned char* dst = out->pixels + (size_t)((y + top) * out->width + left) * 4;
 		memcpy(dst, src, (size_t)img->width * 4);
 	}
-	CopyTags(out, img);
+	CopyMetadata(out, img);
 	return 1;
 }
 

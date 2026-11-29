@@ -2707,7 +2707,7 @@ namespace KitsuneNet.Tests
 
             // Functions embedded in arrays produce a valid array with null slots.
             LuaValue r = await engine.ExecuteStringAsync(@"
-                return Json.New():Encode({ 1, function() end, 3 })
+                return Json.New(false):Encode({ 1, function() end, 3 })
             ");
             r.String.ShouldBe("[1,null,3]");
         }
@@ -2719,7 +2719,7 @@ namespace KitsuneNet.Tests
 
             // Functions as object values produce valid JSON with null values.
             LuaValue r = await engine.ExecuteStringAsync(@"
-                return Json.New():Encode({ x = function() end })
+                return Json.New(false):Encode({ x = function() end })
             ");
             r.String.ShouldBe("{\"x\":null}");
         }
@@ -2765,7 +2765,7 @@ namespace KitsuneNet.Tests
 
             // A table with consecutive integer keys 1..n encodes as a JSON array.
             LuaValue r = await engine.ExecuteStringAsync(@"
-                local j = Json.New()
+                local j = Json.New(false)
                 local s = j:Encode({10, 20, 30})
                 local t = j:Decode(s)
                 return s .. '|' .. tostring(t[1]) .. '|' .. tostring(t[2]) .. '|' .. tostring(t[3])
@@ -2822,27 +2822,36 @@ namespace KitsuneNet.Tests
         }
 
         [Fact]
-        public async Task Json_New_NoArg_ProducesCompactOutput()
+        public async Task Json_New_NoArg_ProducesIndentedOutput()
         {
             using KitsuneEngine engine = new();
             LuaValue r = await engine.ExecuteStringAsync(@"
                 local j = Json.New()
-                return tostring(j:Encode({a=1}):find('\n') == nil)
+                return tostring(j:Encode({a=1}):find('\n') ~= nil)
             ");
             r.String.ShouldBe("true");
         }
 
         [Fact]
-        public async Task Json_New_CalledOnInstance_ProducesCompactOutput()
+        public async Task Json_New_False_ProducesCompactOutput()
+        {
+            using KitsuneEngine engine = new();
+            LuaValue r = await engine.ExecuteStringAsync(@"
+                return Json.New(false):Encode({a=1})
+            ");
+            r.String.ShouldBe("{\"a\":1}");
+        }
+
+        [Fact]
+        public async Task Json_New_CalledOnInstance_UsesTheDefault()
         {
             using KitsuneEngine engine = new();
 
-            // Regression: New() called on an existing instance must produce a compact
-            // instance, not a pretty-printing one.
+            // New() called on an instance gets that instance as its first argument; only a
+            // boolean selects the format, so this is the default (indented) instance.
             LuaValue r = await engine.ExecuteStringAsync(@"
-                local j1 = Json.New()      -- compact
-                local j2 = j1:New()        -- must also be compact, not pretty
-                return tostring(j2:Encode({a=1}):find('\n') == nil)
+                local j2 = Json.New(false):New()
+                return tostring(j2:Encode({a=1}):find('\n') ~= nil)
             ");
             r.String.ShouldBe("true");
         }
@@ -2924,7 +2933,7 @@ namespace KitsuneNet.Tests
             // Valid multi-byte UTF-8 passes through; a stray byte (ANSI 'é' = 0xE9) becomes
             // U+FFFD so the output is always valid JSON, in values and keys alike.
             LuaValue r = await engine.ExecuteStringAsync(@"
-                local j = Json.New()
+                local j = Json.New(false)
                 local out = j:Encode({ ['k\xe9'] = 'caf\xe9 \xc3\xa9 \xf0\x9f\x98\x80' })
                 return out .. '|validUtf8=' .. tostring(utf8.len(out) ~= nil)
             ");
@@ -3017,7 +3026,7 @@ namespace KitsuneNet.Tests
         {
             using KitsuneEngine engine = new();
             LuaValue r = await engine.ExecuteStringAsync(@"
-                local j   = Json.New()
+                local j   = Json.New(false)
                 j:SetDecodeNull(true)
                 local enc = j:Encode({v=Json.Null})
                 local dec = j:Decode(enc)
@@ -6244,7 +6253,7 @@ namespace KitsuneNet.Tests
 
             // Json.Dispose() only frees the output buffer: it is idempotent and the instance stays usable.
             LuaValue r = await engine.ExecuteStringAsync(@"
-                local j = Json.New()
+                local j = Json.New(false)
                 local first = j:Dispose()
                 local second = j:Dispose()
                 return tostring(first) .. '|' .. tostring(second) .. '|' .. j:Encode({a = 1})
@@ -6408,7 +6417,7 @@ namespace KitsuneNet.Tests
         {
             using KitsuneEngine engine = new();
             LuaValue r = await engine.ExecuteStringAsync(@"
-                local json = Json.New()
+                local json = Json.New(false)
                 json:SetDecodeNull(true)
                 local t = json:Decode('{""value"":null}')
                 return json:Encode(t)
@@ -6496,7 +6505,7 @@ namespace KitsuneNet.Tests
         {
             using KitsuneEngine engine = new();
             LuaValue r = await engine.ExecuteStringAsync(@"
-                local json = Json.New()
+                local json = Json.New(false)
                 json:SetEncodeEmptyObject(true)
                 return json:Encode({1, 2, 3})
             ");
@@ -6579,7 +6588,7 @@ namespace KitsuneNet.Tests
         {
             using KitsuneEngine engine = new();
             LuaValue r = await engine.ExecuteStringAsync(@"
-                local json = Json.New()
+                local json = Json.New(false)
                 json:SetEncodeEmptyObject(true)
                 return json:Encode({empty = Json.EmptyObject})
             ");
@@ -11787,7 +11796,7 @@ namespace KitsuneNet.Tests
         {
             using KitsuneEngine engine = new();
             LuaValue r = await engine.ExecuteStringAsync(@"
-                local j = Json.New()
+                local j = Json.New(false)
                 return j:Encode({v = UInt.FromString('9999999999999999999')})
             ");
             r.String.ShouldBe("{\"v\":9999999999999999999}");
@@ -11876,7 +11885,7 @@ namespace KitsuneNet.Tests
         {
             using KitsuneEngine engine = new();
             LuaValue r = await engine.ExecuteStringAsync(@"
-                local j = Json.New()
+                local j = Json.New(false)
                 return j:Encode({v = Decimal.FromString('123.456')})
             ");
             r.String.ShouldBe("{\"v\":123.456}");
@@ -12031,7 +12040,7 @@ namespace KitsuneNet.Tests
         {
             using KitsuneEngine engine = new();
             LuaValue r = await engine.ExecuteStringAsync(@"
-                local j  = Json.New()
+                local j  = Json.New(false)
                 local dt = DateTime.New(2024, 6, 15, 12, 0, 0, 0, 0)
                 return j:Encode({ts = dt})
             ");

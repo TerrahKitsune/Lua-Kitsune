@@ -53,9 +53,9 @@
       <WarningLevel>Level3</WarningLevel>
       <Optimization>Disabled</Optimization>
       <SDLCheck>true</SDLCheck>
-      <AdditionalIncludeDirectories>$(SolutionDir);$(SolutionDir)src\engine;$(SolutionDir)src\modules;$(SolutionDir)DuckDB;$(SolutionDir)libogg\include;$(SolutionDir)libvorbis\include;$(SolutionDir)msgpack\include;$(SolutionDir)pugixml;$(SolutionDir)libyaml\include;$(SolutionDir)libarchive\include;$(SolutionDir)mysql\include;$(SolutionDir)postgres\include;$(SolutionDir)OpenSSL\include;$(SolutionDir)hiredis;$(SolutionDir)curl\include;$(SolutionDir)mongodb\include;$(SolutionDir)libevent\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(SolutionDir);$(SolutionDir)src\engine;$(SolutionDir)src\modules;$(SolutionDir)DuckDB;$(SolutionDir)libogg\include;$(SolutionDir)libvorbis\include;$(SolutionDir)msgpack\include;$(SolutionDir)pugixml;$(SolutionDir)libyaml\include;$(SolutionDir)libarchive\include;$(SolutionDir)mysql\include;$(SolutionDir)postgres\include;$(SolutionDir)OpenSSL\include;$(SolutionDir)hiredis;$(SolutionDir)curl\include;$(SolutionDir)mongodb\include;$(SolutionDir)libevent\include;$(SolutionDir)libwebp\include;$(SolutionDir)libavif\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <DisableSpecificWarnings>4703;%(DisableSpecificWarnings)</DisableSpecificWarnings>
-      <PreprocessorDefinitions>DUCKDB_STATIC_BUILD;KITSUNE_HTTP;KITSUNE_KAFKA;KITSUNE_REDIS;KITSUNE_ENGINE_EXPORTS;KITSUNE_ALL;STANDALONEGFF;SQLITE_ENABLE_MATH_FUNCTIONS;SQLITE_ENABLE_FTS5;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>DUCKDB_STATIC_BUILD;KITSUNE_HTTP;KITSUNE_KAFKA;KITSUNE_REDIS;KITSUNE_ENGINE_EXPORTS;KITSUNE_ALL;KITSUNE_WEBP;KITSUNE_AVIF;STANDALONEGFF;SQLITE_ENABLE_MATH_FUNCTIONS;SQLITE_ENABLE_FTS5;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <MultiProcessorCompilation>true</MultiProcessorCompilation>
       <AdditionalOptions>/FS %(AdditionalOptions)</AdditionalOptions>
       <RuntimeLibrary>MultiThreadedDebugDLL</RuntimeLibrary>
@@ -63,8 +63,8 @@
     <Link>
       <LinkIncremental>false</LinkIncremental>
       <GenerateDebugInformation>true</GenerateDebugInformation>
-      <AdditionalDependencies>$(SolutionDir)mysql\libmysql.lib;ws2_32.lib;Iphlpapi.lib;rstrtmgr.lib;archive.lib;bz2d.lib;lzma.lib;zlibd.lib;zstd.lib;Cabinet.lib;$(SolutionDir)mongodb\debug\lib\mongoc2.lib;$(SolutionDir)mongodb\debug\lib\bson2.lib;$(SolutionDir)mongodb\debug\lib\utf8proc_static.lib;Dnsapi.lib;Bcrypt.lib;Secur32.lib;Ncrypt.lib;Crypt32.lib;ws2_32.lib;$(SolutionDir)curl\lib\libcurl.lib;$(SolutionDir)hiredis\hiredis.lib;$(SolutionDir)hiredis\hiredis_ssl.lib;$(SolutionDir)OpenSSL\libssl.lib;$(SolutionDir)OpenSSL\libcrypto.lib;eventd.lib;event_cored.lib;event_extrad.lib;%(AdditionalDependencies)</AdditionalDependencies>
-      <AdditionalLibraryDirectories>$(SolutionDir)libarchive\debug\lib;$(SolutionDir)libevent\debug\lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalDependencies>$(SolutionDir)mysql\libmysql.lib;ws2_32.lib;Iphlpapi.lib;rstrtmgr.lib;archive.lib;bz2d.lib;lzma.lib;zlibd.lib;zstd.lib;Cabinet.lib;$(SolutionDir)mongodb\debug\lib\mongoc2.lib;$(SolutionDir)mongodb\debug\lib\bson2.lib;$(SolutionDir)mongodb\debug\lib\utf8proc_static.lib;Dnsapi.lib;Bcrypt.lib;Secur32.lib;Ncrypt.lib;Crypt32.lib;ws2_32.lib;$(SolutionDir)curl\lib\libcurl.lib;$(SolutionDir)hiredis\hiredis.lib;$(SolutionDir)hiredis\hiredis_ssl.lib;$(SolutionDir)OpenSSL\libssl.lib;$(SolutionDir)OpenSSL\libcrypto.lib;eventd.lib;event_cored.lib;event_extrad.lib;libwebpdecoder.lib;libwebpdemux.lib;avif.lib;dav1d.lib;yuv.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalLibraryDirectories>$(SolutionDir)libarchive\debug\lib;$(SolutionDir)libevent\debug\lib;$(SolutionDir)libwebp\debug\lib;$(SolutionDir)libavif\debug\lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
       <LargeAddressAware>true</LargeAddressAware>
       <IgnoreSpecificDefaultLibraries>msvcrt.lib;%(IgnoreSpecificDefaultLibraries)</IgnoreSpecificDefaultLibraries>
     </Link>
@@ -79,9 +79,9 @@
       <FunctionLevelLinking>true</FunctionLevelLinking>
       <IntrinsicFunctions>true</IntrinsicFunctions>
       <SDLCheck>true</SDLCheck>
-      <AdditionalIncludeDirectories>$(SolutionDir);$(SolutionDir)src\engine;$(SolutionDir)src\modules;$(SolutionDir)DuckDB;$(SolutionDir)libogg\include;$(SolutionDir)libvorbis\include;$(SolutionDir)msgpack\include;$(SolutionDir)pugixml;$(SolutionDir)libyaml\include;$(SolutionDir)libarchive\include;$(SolutionDir)mysql\include;$(SolutionDir)postgres\include;$(SolutionDir)OpenSSL\include;$(SolutionDir)hiredis;$(SolutionDir)curl\include;$(SolutionDir)mongodb\include;$(SolutionDir)libevent\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(SolutionDir);$(SolutionDir)src\engine;$(SolutionDir)src\modules;$(SolutionDir)DuckDB;$(SolutionDir)libogg\include;$(SolutionDir)libvorbis\include;$(SolutionDir)msgpack\include;$(SolutionDir)pugixml;$(SolutionDir)libyaml\include;$(SolutionDir)libarchive\include;$(SolutionDir)mysql\include;$(SolutionDir)postgres\include;$(SolutionDir)OpenSSL\include;$(SolutionDir)hiredis;$(SolutionDir)curl\include;$(SolutionDir)mongodb\include;$(SolutionDir)libevent\include;$(SolutionDir)libwebp\include;$(SolutionDir)libavif\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <DisableSpecificWarnings>4703;%(DisableSpecificWarnings)</DisableSpecificWarnings>
-      <PreprocessorDefinitions>DUCKDB_STATIC_BUILD;KITSUNE_HTTP;KITSUNE_KAFKA;KITSUNE_REDIS;KITSUNE_ENGINE_EXPORTS;KITSUNE_ALL;STANDALONEGFF;SQLITE_ENABLE_MATH_FUNCTIONS;SQLITE_ENABLE_FTS5;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>DUCKDB_STATIC_BUILD;KITSUNE_HTTP;KITSUNE_KAFKA;KITSUNE_REDIS;KITSUNE_ENGINE_EXPORTS;KITSUNE_ALL;KITSUNE_WEBP;KITSUNE_AVIF;STANDALONEGFF;SQLITE_ENABLE_MATH_FUNCTIONS;SQLITE_ENABLE_FTS5;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <MultiProcessorCompilation>true</MultiProcessorCompilation>
       <AdditionalOptions>/FS %(AdditionalOptions)</AdditionalOptions>
       <RuntimeLibrary>MultiThreadedDLL</RuntimeLibrary>
@@ -91,8 +91,8 @@
       <GenerateDebugInformation>true</GenerateDebugInformation>
       <EnableCOMDATFolding>true</EnableCOMDATFolding>
       <OptimizeReferences>true</OptimizeReferences>
-      <AdditionalDependencies>$(SolutionDir)mysql\libmysql.lib;ws2_32.lib;Iphlpapi.lib;rstrtmgr.lib;archive.lib;bz2.lib;lzma.lib;zlib.lib;zstd.lib;Cabinet.lib;$(SolutionDir)mongodb\lib\mongoc2.lib;$(SolutionDir)mongodb\lib\bson2.lib;$(SolutionDir)mongodb\lib\utf8proc_static.lib;Dnsapi.lib;Bcrypt.lib;Secur32.lib;Ncrypt.lib;Crypt32.lib;ws2_32.lib;$(SolutionDir)curl\lib\libcurl.lib;$(SolutionDir)hiredis\hiredis.lib;$(SolutionDir)hiredis\hiredis_ssl.lib;$(SolutionDir)OpenSSL\libssl.lib;$(SolutionDir)OpenSSL\libcrypto.lib;event.lib;event_core.lib;event_extra.lib;%(AdditionalDependencies)</AdditionalDependencies>
-      <AdditionalLibraryDirectories>$(SolutionDir)libarchive\lib;$(SolutionDir)libevent\lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalDependencies>$(SolutionDir)mysql\libmysql.lib;ws2_32.lib;Iphlpapi.lib;rstrtmgr.lib;archive.lib;bz2.lib;lzma.lib;zlib.lib;zstd.lib;Cabinet.lib;$(SolutionDir)mongodb\lib\mongoc2.lib;$(SolutionDir)mongodb\lib\bson2.lib;$(SolutionDir)mongodb\lib\utf8proc_static.lib;Dnsapi.lib;Bcrypt.lib;Secur32.lib;Ncrypt.lib;Crypt32.lib;ws2_32.lib;$(SolutionDir)curl\lib\libcurl.lib;$(SolutionDir)hiredis\hiredis.lib;$(SolutionDir)hiredis\hiredis_ssl.lib;$(SolutionDir)OpenSSL\libssl.lib;$(SolutionDir)OpenSSL\libcrypto.lib;event.lib;event_core.lib;event_extra.lib;libwebpdecoder.lib;libwebpdemux.lib;avif.lib;dav1d.lib;yuv.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalLibraryDirectories>$(SolutionDir)libarchive\lib;$(SolutionDir)libevent\lib;$(SolutionDir)libwebp\lib;$(SolutionDir)libavif\lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
       <LargeAddressAware>true</LargeAddressAware>
     </Link>
     <PostBuildEvent>
@@ -432,6 +432,8 @@
     <ClInclude Include="src\modules\image\LuaImageMain.h" />
     <ClInclude Include="stb\stb_image.h" />
     <ClInclude Include="stb\stb_image_write.h" />
+    <ClInclude Include="nanosvg\nanosvg.h" />
+    <ClInclude Include="nanosvg\nanosvgrast.h" />
     <ClInclude Include="src\modules\sound\LuaSound.h" />
     <ClInclude Include="src\modules\sound\LuaSoundMain.h" />
     <ClInclude Include="src\modules\sound\LuaSoundVorbis.h" />

@@ -68,7 +68,7 @@ All modules are compiled into `KitsuneEngine` and available as globals. Some of 
 
 | Module | What it does |
 |---|---|
-| `Image` | PNG load/edit/save at pixel level: crop, resize, composite and more |
+| `Image` | Load PNG, JPEG, GIF, WebP, AVIF, SVG and more (animation frames too), edit at pixel level (crop, resize, composite and more), save as PNG |
 | `Sound` | PCM audio creation/editing, WAV and OGG Vorbis encode/decode |
 
 **Crypto & encoding**
@@ -413,6 +413,8 @@ Optional modules are off by default and can be switched on one at a time, or all
 | `KITSUNE_KAFKA` | librdkafka ≥ 1.9 |
 | `KITSUNE_ARCHIVE` | libarchive ≥ 3.2 |
 | `KITSUNE_MONGO` | libmongoc 2.x (or 1.x ≥ 1.17) |
+| `KITSUNE_WEBP` | libwebp with libwebpdemux (WebP decoding in `Image`) |
+| `KITSUNE_AVIF` | libavif with an AV1 decoder such as dav1d (AVIF decoding in `Image`) |
 | `KITSUNE_IMGUI` | SDL2 and OpenGL |
 | `KITSUNE_AUDIO` | SDL_mixer (needs `KITSUNE_IMGUI`) |
 

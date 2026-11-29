@@ -166,6 +166,9 @@
     <Filter Include="stb">
       <UniqueIdentifier>{3538113a-fe1b-4aa8-a4a8-84c0ce701603}</UniqueIdentifier>
     </Filter>
+    <Filter Include="nanosvg">
+      <UniqueIdentifier>{49239b89-6b43-4fcc-a58f-6f8a4d80d208}</UniqueIdentifier>
+    </Filter>
     <Filter Include="tomlc99">
       <UniqueIdentifier>{fd55719c-8025-4393-aa38-5dd3a63600a7}</UniqueIdentifier>
     </Filter>
@@ -1118,6 +1121,12 @@
     </ClInclude>
     <ClInclude Include="stb\stb_image_write.h">
       <Filter>stb</Filter>
+    </ClInclude>
+    <ClInclude Include="nanosvg\nanosvg.h">
+      <Filter>nanosvg</Filter>
+    </ClInclude>
+    <ClInclude Include="nanosvg\nanosvgrast.h">
+      <Filter>nanosvg</Filter>
     </ClInclude>
     <ClInclude Include="src\modules\sound\LuaSound.h">
       <Filter>Modules\sound</Filter>

@@ -160,7 +160,8 @@ set(KITSUNE_ENGINE_SOURCES
 	src/modules/filesystem/LuaFileSystemMain.cpp
 
 	# ── Image (stb_image decode + stb_image_write encode, both header-only and bundled
-	#           in stb/; PNG tEXt/iTXt tag support is hand-rolled on top, using miniz's
+	#           in stb/; SVG via nanosvg, header-only and bundled in nanosvg/; PNG
+	#           tEXt/iTXt tag support is hand-rolled on top, using miniz's
 	#           mz_crc32 -- see LuaImage.cpp) ─────────────────────────────────────────
 	src/modules/image/LuaImage.cpp
 	src/modules/image/LuaImageMain.cpp
@@ -275,6 +276,8 @@ if(KITSUNE_ALL)
 	set(KITSUNE_REDIS    ON CACHE BOOL "Enabled by KITSUNE_ALL" FORCE)
 	set(KITSUNE_HTTP     ON CACHE BOOL "Enabled by KITSUNE_ALL" FORCE)
 	set(KITSUNE_MONGO    ON CACHE BOOL "Enabled by KITSUNE_ALL" FORCE)
+	set(KITSUNE_WEBP     ON CACHE BOOL "Enabled by KITSUNE_ALL" FORCE)
+	set(KITSUNE_AVIF     ON CACHE BOOL "Enabled by KITSUNE_ALL" FORCE)
 	target_compile_definitions(KitsuneEngine PRIVATE KITSUNE_ALL)
 endif()
 
@@ -446,6 +449,30 @@ if(KITSUNE_MONGO)
 	target_compile_definitions(KitsuneEngine PRIVATE KITSUNE_MONGO)
 	target_include_directories(KitsuneEngine PRIVATE ${MONGOC_INCLUDE_DIRS})
 	target_link_libraries(KitsuneEngine PRIVATE ${MONGOC_LIBRARIES})
+endif()
+
+# ── Optional WebP decoding in Image ───────────────────────────────────────────
+option(KITSUNE_WEBP "Build Image with WebP decoding (requires libwebp and libwebpdemux)" OFF)
+
+if(KITSUNE_WEBP)
+	find_package(PkgConfig REQUIRED)
+	pkg_check_modules(WEBP REQUIRED libwebp libwebpdemux)
+
+	target_compile_definitions(KitsuneEngine PRIVATE KITSUNE_WEBP)
+	target_include_directories(KitsuneEngine PRIVATE ${WEBP_INCLUDE_DIRS})
+	target_link_libraries(KitsuneEngine PRIVATE ${WEBP_LIBRARIES})
+endif()
+
+# ── Optional AVIF decoding in Image ───────────────────────────────────────────
+option(KITSUNE_AVIF "Build Image with AVIF decoding (requires libavif with an AV1 decoder such as dav1d)" OFF)
+
+if(KITSUNE_AVIF)
+	find_package(PkgConfig REQUIRED)
+	pkg_check_modules(AVIF REQUIRED libavif)
+
+	target_compile_definitions(KitsuneEngine PRIVATE KITSUNE_AVIF)
+	target_include_directories(KitsuneEngine PRIVATE ${AVIF_INCLUDE_DIRS})
+	target_link_libraries(KitsuneEngine PRIVATE ${AVIF_LIBRARIES})
 endif()
 
 target_compile_definitions(KitsuneEngine PRIVATE

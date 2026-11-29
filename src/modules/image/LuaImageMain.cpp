@@ -5,6 +5,7 @@ static const struct luaL_Reg imagefunctions[] = {
 	{ "Open",        Image_Open },
 	{ "New",         Image_New },
 	{ "FromBytes",   Image_FromBytes },
+	{ "FromSvg",     Image_FromSvg },
 	{ "GetMetadata", Image_GetMetadata },
 	{ "SetMetadata", Image_SetMetadata },
 	{ "GetWidth",    Image_GetWidth },
