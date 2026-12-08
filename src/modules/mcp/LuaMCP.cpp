@@ -2103,28 +2103,74 @@ int McpServer_IsRunning(lua_State* L) {
 	return 1;
 }
 
+// The string setting `key` of the settings table at index 1, or NULL when absent.
+// Raises when it is present but not a non-empty string. The returned string is
+// owned by the settings table, which stays on the stack.
+static const char* McpOptionalStringSetting(lua_State* L, const char* key) {
+	lua_getfield(L, 1, key);
+	if (lua_isnil(L, -1)) {
+		lua_pop(L, 1);
+		return NULL;
+	}
+	const char* value = lua_type(L, -1) == LUA_TSTRING ? lua_tostring(L, -1) : NULL;
+	if (!value || value[0] == '\0')
+		luaL_error(L, "MCP.Create: %s must be a non-empty string", key);
+	lua_pop(L, 1);
+	return value;
+}
+
+static int McpRequiredPort(lua_State* L, const char* transport) {
+	int isInteger = 0;
+	lua_getfield(L, 1, "Port");
+	lua_Integer port = lua_tointegerx(L, -1, &isInteger);
+	lua_pop(L, 1);
+	if (!isInteger || port < 1 || port > 65535)
+		luaL_error(L, "MCP.Create: the %s transport needs a Port between 1 and 65535", transport);
+	return (int)port;
+}
+
 int MCP_Create(lua_State* L) {
-	bool        http    = false;
-	const char* address = NULL; // owned by the settings table, which stays on the stack
+	bool        http   = false;
+	const char* apiKey   = NULL; // these strings are owned by the settings table, which stays on the stack
+	const char* certFile = NULL;
+	const char* keyFile  = NULL;
+	char        address[32] = "";
 	if (lua_istable(L, 1)) {
+		bool https = false;
 		lua_getfield(L, 1, "Transport");
 		if (!lua_isnil(L, -1)) {
 			const char* transport = lua_tostring(L, -1);
 			if (transport && strcmp(transport, "http") == 0)
 				http = true;
+			else if (transport && strcmp(transport, "https") == 0)
+				http = https = true;
 			else if (!transport || strcmp(transport, "stdio") != 0)
-				return luaL_error(L, "MCP.Create: Transport must be \"stdio\" or \"http\"");
+				return luaL_error(L, "MCP.Create: Transport must be \"stdio\", \"http\" or \"https\"");
 		}
 		lua_pop(L, 1);
 
 		if (http) {
+			const char* transportName = https ? "https" : "http";
+
 			lua_getfield(L, 1, "Address");
-			address = lua_isstring(L, -1) ? lua_tostring(L, -1) : NULL;
+			bool hasAddress = !lua_isnil(L, -1);
 			lua_pop(L, 1);
-			if (!address)
-				return luaL_error(L, "MCP.Create: the http transport needs an Address (\"127.0.0.1:port\")");
-			if (!McpHttpIsLoopbackAddress(address))
-				return luaL_error(L, "MCP.Create: Address '%s' is not a loopback address (use 127.0.0.1:port or localhost:port)", address);
+			if (hasAddress)
+				return luaL_error(L, "MCP.Create: Address is not a setting, use Port (http binds 127.0.0.1, https binds all addresses)");
+
+			int port = McpRequiredPort(L, transportName);
+			apiKey   = McpOptionalStringSetting(L, "ApiKey");
+			if (https) {
+				if (!apiKey)
+					return luaL_error(L, "MCP.Create: the https transport needs an ApiKey");
+				certFile = McpOptionalStringSetting(L, "CertFile");
+				if (!certFile)
+					return luaL_error(L, "MCP.Create: the https transport needs a CertFile");
+				keyFile = McpOptionalStringSetting(L, "KeyFile");
+				if (!keyFile)
+					return luaL_error(L, "MCP.Create: the https transport needs a KeyFile");
+			}
+			snprintf(address, sizeof(address), "%s:%d", https ? "0.0.0.0" : "127.0.0.1", port);
 		}
 	}
 
@@ -2164,6 +2210,12 @@ int MCP_Create(lua_State* L) {
 	if (http) {
 		server->http    = true;
 		server->address = address;
+		if (apiKey)
+			server->apiKey = apiKey;
+		if (certFile)
+			server->certFile = certFile;
+		if (keyFile)
+			server->keyFile = keyFile;
 		return 1;
 	}
 

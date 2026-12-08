@@ -4,9 +4,12 @@
 #include <event2/event.h>
 #include <event2/http.h>
 
+struct ssl_ctx_st;
+
 typedef struct LuaHttpServer {
 	struct event_base*   base;
 	struct evhttp*       http;
+	struct ssl_ctx_st*   tlsContext;  /* NULL for plain HTTP */
 	lua_State*           L;            /* stored for use inside libevent callbacks */
 	HttpOpenConnection*  queueHead;   /* oldest event — dequeue from here */
 	HttpOpenConnection*  queueTail;   /* newest event  — enqueue here     */

@@ -47,6 +47,7 @@ A comprehensive reference for all available functions in the Lua environment.
 - [AliveToken](#alivetoken)
 - [Tasks](#tasks)
 - [MCP](#mcp)
+- [Certificate](#certificate)
 - [Third-Party Notices](#third-party-notices)
 ---
 
@@ -1646,10 +1647,18 @@ An embedded HTTP/1.1 server backed by [libevent](https://libevent.org/). The ser
 HttpServer, errmsg  HttpServer.Listen(address, opt options)
 ```
 
-Binds to `address`: `"host:port"` (e.g. `"0.0.0.0:8080"`, `"127.0.0.1:9000"`), `":port"`, or an `http://` / `https://` URL. Returns the server on success, or `nil, errmsg` on failure. TLS isn't supported: passing `options.cert` returns `nil, "TLS not supported..."`.
+Binds to `address`: `"host:port"` (e.g. `"0.0.0.0:8080"`, `"127.0.0.1:9000"`), `":port"`, or an `http://` / `https://` URL. Returns the server on success, or `nil, errmsg` on failure.
+
+| Option | Description |
+|--------|-------------|
+| `cert` | Path to the PEM certificate (a chain file works too). Serving HTTPS needs `cert` and `privatekey` together |
+| `privatekey` | Path to the PEM private key matching `cert` |
+
+With `cert` and `privatekey` every connection is served over TLS (1.2 or newer) and plain HTTP clients are refused. The error is `nil, errmsg` when only one of the two is given, when a file can't be read, or when the key doesn't match the certificate. The `https://` prefix of `address` only names a scheme; it does not turn TLS on by itself. A client that leaves while Lua still holds its request is detected less reliably over TLS, because the check can't see through the encryption.
 
 ```lua
 local server = assert(HttpServer.Listen("0.0.0.0:8080"))
+local secure = assert(HttpServer.Listen("0.0.0.0:8443", { cert = "cert.pem", privatekey = "key.pem" }))
 ```
 
 ### Coroutine pump
@@ -4613,21 +4622,23 @@ Mcp  MCP.Create(opt settings, opt context)
 
 | Argument | Type | Description |
 |----------|------|-------------|
-| `settings` | table (opt) | `Name` (string), `Version` (string), `Instructions` (string) — reported to the client in the `initialize` handshake. All fields optional; `Name` defaults to `"kitsune-lua"`, `Version` to `"1.0.0"`. `Transport` and `Address` select the transport, see below |
+| `settings` | table (opt) | `Name` (string), `Version` (string), `Instructions` (string) — reported to the client in the `initialize` handshake. All fields optional; `Name` defaults to `"kitsune-lua"`, `Version` to `"1.0.0"`. `Transport`, `Port`, `ApiKey`, `CertFile` and `KeyFile` select and secure the transport, see below |
 | `context` | table (opt) | Shared state passed as the first argument to every tool callback (a DB handle, counters, config, whatever the tool author needs). An empty table is created automatically if omitted |
 
 | Transport setting | Description |
 |-------------------|-------------|
-| `Transport` | `"stdio"` (default) or `"http"`. Anything else raises an error |
-| `Address` | Required for `"http"`, ignored for stdio: `"127.0.0.1:port"` or `"localhost:port"`, the same format as [`HttpServer.Listen`](#httpserver). Only loopback addresses are accepted; a missing address or any other host (including `":port"`, which would listen on every interface) raises an error |
+| `Transport` | `"stdio"` (default), `"http"` or `"https"`. Anything else raises an error |
+| `Port` | Required for `"http"` and `"https"`, ignored for stdio: an integer from 1 to 65535. `"http"` listens on `127.0.0.1` only, `"https"` on all addresses. There is no host setting, and passing `Address` raises an error |
+| `ApiKey` | Optional for `"http"`, required for `"https"`. A non-empty string. When set, every request except the CORS preflight must carry `Authorization: Bearer <ApiKey>`, otherwise it gets `401` |
+| `CertFile`, `KeyFile` | Required for `"https"`: paths to the PEM certificate and private key, which are loaded by `mcp:Start()` (it returns `false, errmsg` if they can't be read or don't match). Clients connect to `https://<host>:<port>/mcp` and must trust the certificate |
 
-If a stdio `MCP` instance already exists in this process, `MCP.Create` without `Transport = "http"` returns that **same instance** unchanged — new `settings`/`context` arguments are ignored. This is deliberate: there is only one stdin/stdout, so only one server can meaningfully poll it. With `Transport = "http"` every call creates a new server, and never returns the stdio instance.
+If a stdio `MCP` instance already exists in this process, `MCP.Create` without an `"http"` or `"https"` `Transport` returns that **same instance** unchanged — new `settings`/`context` arguments are ignored. This is deliberate: there is only one stdin/stdout, so only one server can meaningfully poll it. With `Transport = "http"` or `"https"` every call creates a new server, and never returns the stdio instance.
 
 ```lua
 local mcp = MCP.Create({ Name = "kitsune-lua", Version = "1.0.0" }, { logPath = "server.log" })
 
 -- Served at http://127.0.0.1:8765/mcp
-local httpMcp = MCP.Create({ Name = "kitsune-lua", Transport = "http", Address = "127.0.0.1:8765" })
+local httpMcp = MCP.Create({ Name = "kitsune-lua", Transport = "http", Port = 8765 })
 ```
 
 ### mcp:AddTool
@@ -4733,7 +4744,7 @@ Signals the polling task to stop; it exits cleanly on its next poll iteration (t
 ### HTTP transport
 
 ```lua
-local mcp = MCP.Create({ Name = "my-tools", Transport = "http", Address = "127.0.0.1:8765" })
+local mcp = MCP.Create({ Name = "my-tools", Transport = "http", Port = 8765 })
 mcp:AddTool("ping_game", "Returns the current frame", {}, function(context, request)
     return tostring(context.frame or 0)
 end)
@@ -4748,8 +4759,10 @@ This is the JSON-response half of MCP's [Streamable HTTP](https://modelcontextpr
 - **One request, one response.** Every JSON-RPC message is its own `POST /mcp` and gets its own response: `application/json` for a request, `202 Accepted` with no body for a notification. No connection is kept open between messages, so there is nothing to reconnect; a client may reuse a connection or open a new one per message.
 - **Sessions.** `initialize` returns an `MCP-Session-Id` header. Every later request must carry it: without it the server answers `400`, with an unknown one `404`. `DELETE /mcp` with the header ends the session. Sessions otherwise live until `Stop()`. When the process restarts, old session ids are unknown, the client gets `404` and starts over with a new `initialize`. The id is `request.McpSessionId` in tool callbacks.
 - **One at a time.** Requests are handled in arrival order, and a tool call is finished before the next request is looked at. While a tool callback runs or yields (`Sleep()`, a database call), the rest of the script keeps running, but other MCP requests, including `ping` and `tools/list`, wait until that call has been answered. A client that drops its connection during a call does not cancel it.
-- **Local only.** The server binds a loopback address and there is no authentication, so every process on the machine can call the tools. A request with an `Origin` header that isn't a loopback origin (a web page in a browser) is rejected with `403`.
-- **Browser pages on loopback.** A page served from another loopback address or port (for example llama.cpp's web UI on `http://127.0.0.1:9931`) can call the server from the browser: the CORS preflight (`OPTIONS`) is answered with `204`, and every response to a loopback `Origin` names that origin in `Access-Control-Allow-Origin` and exposes the `MCP-Session-Id` header.
+- **Reach.** `"http"` binds `127.0.0.1`, so only processes on the machine can connect. `"https"` binds every interface and therefore requires an `ApiKey` and is served over TLS.
+- **API key.** With an `ApiKey`, a request without `Authorization: Bearer <ApiKey>` (or with a different key) is answered `401` with `WWW-Authenticate: Bearer`, for every method except `OPTIONS`. Without one, every process that can reach the port can call the tools.
+- **Origin.** Without an `ApiKey`, a request with an `Origin` header that isn't a loopback origin (a web page in a browser) is rejected with `403`. With an `ApiKey` the key is the protection and any origin is accepted, so a proxy or a page on another host can call the server.
+- **Browser pages.** A page that is allowed (a loopback origin, or any origin when an `ApiKey` is set; for example llama.cpp's web UI on `http://127.0.0.1:9931`) can call the server from the browser: the CORS preflight (`OPTIONS`, never authenticated, since browsers send no credentials with it) is answered with `204`, and every response to an `Origin` that is allowed names that origin in `Access-Control-Allow-Origin` and exposes the `MCP-Session-Id` header.
 - **Not supported:** server-sent events (`GET /mcp` answers `405`), and with them everything the server would have to send on its own: [elicitation](#elicitation) (`request.CanElicit` is always `false`, so `Elicit` runs the default callback with reason `"unsupported"`), notifications to the client, and resumable streams. JSON-RPC batches are rejected with `400`.
 
 Other statuses: `404` for any path but `/mcp`, `400` for a body that isn't a single JSON-RPC message or for an `MCP-Protocol-Version` header naming a version the server doesn't speak, `405` for methods other than `POST`, `DELETE` and `OPTIONS`.
@@ -4950,6 +4963,109 @@ end
 ```
 
 Run with `kitsune mcp_server_example.lua`, then register it with an MCP client by pointing it at the built `Kitsune.exe` and this script — the client will spawn the process and talk to it over stdin/stdout for the life of the session.
+
+---
+
+## Certificate
+
+Generate, load, inspect, sign and verify X.509 certificates and private keys (RSA, EC and Ed25519), including SSH keys. Built on OpenSSL; available when the engine is built with `KITSUNE_CERTIFICATE` (part of `KITSUNE_ALL`).
+
+The module never touches files: it takes and returns PEM and SSH text, and the caller reads and writes it with `io`. To serve HTTPS with its output, write the certificate and the key to files and pass their paths to `HttpServer.Listen` (`cert`, `privatekey`) or the MCP `https` transport.
+
+**Errors.** A function given bad arguments (wrong types, an unknown `Type`, `Days` out of range, an empty password) raises. A failure on input you supplied (an unparsable key or certificate, a wrong password, a bad CSR) returns `nil, message`, so `assert(Certificate.LoadKey(text))` works. `Certificate:Verify` returns `false, reason` for a chain that does not verify and raises only for bad arguments.
+
+### Keys
+
+```lua
+PrivateKey Certificate.GenerateKey(opt options)    -- nil, message on failure
+PrivateKey Certificate.LoadKey(text, opt password) -- PKCS#8 or traditional PEM, or an OpenSSH private key; nil, message on failure
+string     PrivateKey:GetType()                    -- "ec", "rsa" or "ed25519"
+integer    PrivateKey:GetBits()                    -- 256 or 384 for EC, the modulus size for RSA, 256 for Ed25519
+string     PrivateKey:ToPem(opt password)          -- PKCS#8 ("BEGIN PRIVATE KEY"); with a password "BEGIN ENCRYPTED PRIVATE KEY" (PBES2, AES-256-CBC)
+string     PrivateKey:GetPublicPem()               -- "BEGIN PUBLIC KEY"
+string     PrivateKey:ToOpenSsh(opt password)      -- "BEGIN OPENSSH PRIVATE KEY"; with a password aes256-ctr and bcrypt (16 rounds)
+string     PrivateKey:GetPublicSsh()               -- "ssh-ed25519 AAAA...", also ssh-rsa, ecdsa-sha2-nistp256 and ecdsa-sha2-nistp384
+string     PrivateKey:GetFingerprint()             -- "SHA256:..." as ssh-keygen -l prints it
+```
+
+`GenerateKey` options (all optional; `Certificate.GenerateKey()` makes a P-256 key):
+
+| Option | Values | Default |
+|---|---|---|
+| `Type` | `"ec"`, `"rsa"`, `"ed25519"` | `"ec"` |
+| `Curve` | `"P-256"`, `"P-384"` (EC only) | `"P-256"` |
+| `Bits` | `2048`, `3072`, `4096` (RSA only) | `3072` |
+
+A password must be a non-empty string. `LoadKey` of an encrypted key without a password returns `nil, "Certificate.LoadKey: the key is encrypted, a password is needed"`. SSH text exists only for RSA, Ed25519 and the P-256 and P-384 curves. `tostring(key)` never shows key material.
+
+```lua
+local key = assert(Certificate.GenerateKey({ Type = "ed25519" }))
+io.open("id_ed25519", "w"):write(key:ToOpenSsh("passphrase")):close()
+io.open("id_ed25519.pub", "w"):write(key:GetPublicSsh(), "\n"):close()
+print(key:GetFingerprint())
+```
+
+### Certificates
+
+```lua
+Certificate Certificate.Load(text)                           -- the first PEM certificate in text; nil, message on failure
+Certificate Certificate.SelfSign(key, options)               -- nil, message on failure
+string      Certificate.CreateRequest(key, options)          -- a PEM certificate request (CSR)
+Certificate Certificate.Sign(csrText, caCert, caKey, opt options)
+
+string   Certificate:ToPem()
+string   Certificate:GetSubject()                            -- RFC 2253 text, for example "CN=example.com"
+string   Certificate:GetIssuer()
+DateTime Certificate:GetNotBefore()                          -- UTC
+DateTime Certificate:GetNotAfter()
+string   Certificate:GetSerial()                             -- hex
+table    Certificate:GetDnsNames()                           -- array of strings
+table    Certificate:GetIpAddresses()                        -- array of strings
+string   Certificate:GetFingerprint()                        -- SHA-256, "AA:BB:..." as openssl x509 -fingerprint prints it
+boolean  Certificate:IsExpired()                             -- notAfter is in the past
+boolean  Certificate:MatchesKey(key)                         -- the certificate's public key belongs to key
+boolean  Certificate:MatchesHost(name)                       -- a DNS name or an IP address against the SANs
+boolean, string Certificate:Verify(options)
+```
+
+`SelfSign`, `CreateRequest` and `Sign` take these options:
+
+| Option | Used by | Meaning |
+|---|---|---|
+| `CommonName` | `SelfSign`, `CreateRequest` (required) | the subject, written as `CN=...` |
+| `Days` | `SelfSign`, `Sign` | validity from now, 1 to 36500; default 365 |
+| `DnsNames`, `IpAddresses` | `SelfSign`, `CreateRequest` | arrays of strings written as subject alternative names; `Sign` copies the names the CSR asks for |
+| `IsCa` | `SelfSign`, `Sign` | `true` makes a CA (`CA:TRUE`); default `false` (`CA:FALSE`) |
+| `KeyUsage` | `SelfSign`, `Sign` | array of `digitalSignature`, `nonRepudiation`, `keyEncipherment`, `dataEncipherment`, `keyAgreement`, `keyCertSign`, `cRLSign`, `encipherOnly`, `decipherOnly` |
+| `ExtendedKeyUsage` | `SelfSign`, `Sign` | array of `serverAuth`, `clientAuth`, `codeSigning`, `emailProtection`, `timeStamping`, `ocspSigning` |
+
+Every certificate gets a random 128-bit serial, basic constraints (critical), and subject and authority key identifiers. Without `KeyUsage` a CA gets `keyCertSign, cRLSign`, and a leaf gets `digitalSignature` (plus `keyEncipherment` for RSA keys) and the extended usages `serverAuth, clientAuth`. Signatures use SHA-256, or Ed25519's own scheme. `Sign` checks the CSR's signature, takes the subject and public key from the CSR, ignores every extension in the CSR except the subject alternative names, and returns `nil, message` when `caCert` is not a CA or `caKey` does not belong to it.
+
+`Verify` options:
+
+| Option | Meaning |
+|---|---|
+| `Trusted` | array of `Certificate` (required, not empty); any of them is a trust anchor, root or not |
+| `Intermediates` | array of `Certificate` used to build the chain |
+| `Time` | a `DateTime` to check validity at; default now |
+| `Host` | a DNS name or IP address that the leaf's alternative names must match |
+| `Purpose` | `"server"` (default), `"client"`, or `"ca"` (the certificate itself must be a CA) |
+
+It returns `true`, or `false, reason` with OpenSSL's own message (for example `"certificate has expired"`, `"unable to get local issuer certificate"`, `"hostname mismatch"`). It does no revocation checking and no network access.
+
+```lua
+-- A private CA and a server certificate for a LAN host
+local caKey = Certificate.GenerateKey({ Type = "ec", Curve = "P-384" })
+local ca = Certificate.SelfSign(caKey, { CommonName = "Home CA", IsCa = true, Days = 3650 })
+
+local serverKey = Certificate.GenerateKey()
+local csr = Certificate.CreateRequest(serverKey, { CommonName = "nas.lan", DnsNames = { "nas.lan" }, IpAddresses = { "192.168.1.20" } })
+local server = assert(Certificate.Sign(csr, ca, caKey, { Days = 825 }))
+
+print(server:Verify({ Trusted = { ca }, Host = "nas.lan" }))    -- true
+io.open("cert.pem", "w"):write(server:ToPem()):close()
+io.open("key.pem", "w"):write(serverKey:ToPem()):close()
+```
 
 ---
 

@@ -62,6 +62,9 @@ struct LuaMcpServer {
 	// HTTP transport (see LuaMCPHttp.cpp). `sessions` is keyed by MCP-Session-Id.
 	bool        http = false;
 	std::string address;
+	std::string apiKey; // empty: no key required
+	std::string certFile; // PEM files of the https transport; empty for plain http
+	std::string keyFile;
 	int         httpServerRef = LUA_NOREF; // the HttpServer userdata
 	int         acceptRef     = LUA_NOREF; // its Accept coroutine
 	std::map<std::string, McpSession> sessions;

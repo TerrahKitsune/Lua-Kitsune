@@ -67,11 +67,12 @@ Write-Info "WSL home: $wslHome"
 Write-Header 'Ensuring bundled libevent 2.2 (Linux static libs)'
 
 $libeventMarker = Join-Path $repoRoot 'libevent\linux\lib\libevent.a'
+$libeventSslMarker = Join-Path $repoRoot 'libevent\linux\lib\libevent_openssl.a'
 if ($Reconfigure -and (Test-Path (Join-Path $repoRoot 'libevent\linux'))) {
     Write-Info '-Reconfigure: removing cached libevent/linux...'
     Remove-Item -Recurse -Force (Join-Path $repoRoot 'libevent\linux')
 }
-if (-not (Test-Path $libeventMarker)) {
+if (-not ((Test-Path $libeventMarker) -and (Test-Path $libeventSslMarker))) {
     Write-Info 'libevent/linux/lib/libevent.a not found — building from source...'
     $wslLibeventOut = "$wslRoot/libevent/linux"
     # Write the build commands to a temp shell script using LF line endings and
@@ -86,7 +87,7 @@ if (-not (Test-Path $libeventMarker)) {
         'git clone --depth 1 https://github.com/libevent/libevent.git "$tmp/libevent-src"',
         'mkdir -p "$tmp/libevent-build"',
         'cd "$tmp/libevent-build"',
-        'cmake "$tmp/libevent-src" -DCMAKE_BUILD_TYPE=Release -DEVENT__DISABLE_OPENSSL=ON -DEVENT__DISABLE_SAMPLES=ON -DEVENT__DISABLE_TESTS=ON -DEVENT__LIBRARY_TYPE=STATIC -DCMAKE_POSITION_INDEPENDENT_CODE=ON',
+        'cmake "$tmp/libevent-src" -DCMAKE_BUILD_TYPE=Release -DEVENT__DISABLE_OPENSSL=OFF -DEVENT__DISABLE_SAMPLES=ON -DEVENT__DISABLE_TESTS=ON -DEVENT__LIBRARY_TYPE=STATIC -DCMAKE_POSITION_INDEPENDENT_CODE=ON',
         'cmake --build . --parallel',
         "mkdir -p '$wslLibeventOut/lib'",
         "find . -name '*.a' -exec cp {} '$wslLibeventOut/lib/' ';'",

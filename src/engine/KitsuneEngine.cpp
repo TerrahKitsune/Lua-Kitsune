@@ -51,6 +51,9 @@
 #ifdef KITSUNE_MONGO
 #include "mongodb/LuaMongoDBMain.h"
 #endif
+#ifdef KITSUNE_CERTIFICATE
+#include "certificate/LuaCertificateMain.h"
+#endif
 
 #include "mutex/LuaMutexMain.h"
 #include "hardware/LuaHardwareMain.h"
@@ -1813,6 +1816,9 @@ extern "C" {
 #endif
 #ifdef KITSUNE_MONGO
 		luaopen_mongodb(L);        lua_setglobal(L, "MongoDB");
+#endif
+#ifdef KITSUNE_CERTIFICATE
+		luaopen_certificate(L);  lua_setglobal(L, "Certificate");
 #endif
 		luaopen_process(L);      lua_setglobal(L, "Process");
 		luaopen_hardware(L);     lua_setglobal(L, "Hardware");

@@ -6,8 +6,8 @@ set -e
 REPO_ROOT="$(cd "$(dirname "$0")" && pwd)"
 OUT_DIR="$REPO_ROOT/libevent/linux"
 
-if [ -f "$OUT_DIR/lib/libevent.a" ]; then
-    echo "libevent/linux/lib/libevent.a already exists — skipping build."
+if [ -f "$OUT_DIR/lib/libevent.a" ] && [ -f "$OUT_DIR/lib/libevent_openssl.a" ]; then
+    echo "libevent/linux/lib already holds libevent.a and libevent_openssl.a — skipping build."
     exit 0
 fi
 
@@ -20,7 +20,7 @@ mkdir -p "$TMP/build"
 cd "$TMP/build"
 cmake "$TMP/src" \
     -DCMAKE_BUILD_TYPE=Release \
-    -DEVENT__DISABLE_OPENSSL=ON \
+    -DEVENT__DISABLE_OPENSSL=OFF \
     -DEVENT__DISABLE_SAMPLES=ON \
     -DEVENT__DISABLE_TESTS=ON \
     -DEVENT__LIBRARY_TYPE=STATIC \

@@ -63,7 +63,7 @@
     <Link>
       <LinkIncremental>false</LinkIncremental>
       <GenerateDebugInformation>true</GenerateDebugInformation>
-      <AdditionalDependencies>$(SolutionDir)mysql\libmysql.lib;ws2_32.lib;Iphlpapi.lib;rstrtmgr.lib;archive.lib;bz2d.lib;lzma.lib;zlibd.lib;zstd.lib;Cabinet.lib;$(SolutionDir)mongodb\debug\lib\mongoc2.lib;$(SolutionDir)mongodb\debug\lib\bson2.lib;$(SolutionDir)mongodb\debug\lib\utf8proc_static.lib;Dnsapi.lib;Bcrypt.lib;Secur32.lib;Ncrypt.lib;Crypt32.lib;ws2_32.lib;$(SolutionDir)curl\lib\libcurl.lib;$(SolutionDir)hiredis\hiredis.lib;$(SolutionDir)hiredis\hiredis_ssl.lib;$(SolutionDir)OpenSSL\libssl.lib;$(SolutionDir)OpenSSL\libcrypto.lib;eventd.lib;event_cored.lib;event_extrad.lib;libwebpdecoder.lib;libwebpdemux.lib;avif.lib;dav1d.lib;yuv.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>$(SolutionDir)mysql\libmysql.lib;ws2_32.lib;Iphlpapi.lib;rstrtmgr.lib;archive.lib;bz2d.lib;lzma.lib;zlibd.lib;zstd.lib;Cabinet.lib;$(SolutionDir)mongodb\debug\lib\mongoc2.lib;$(SolutionDir)mongodb\debug\lib\bson2.lib;$(SolutionDir)mongodb\debug\lib\utf8proc_static.lib;Dnsapi.lib;Bcrypt.lib;Secur32.lib;Ncrypt.lib;Crypt32.lib;ws2_32.lib;$(SolutionDir)curl\lib\libcurl.lib;$(SolutionDir)hiredis\hiredis.lib;$(SolutionDir)hiredis\hiredis_ssl.lib;$(SolutionDir)OpenSSL\libssl.lib;$(SolutionDir)OpenSSL\libcrypto.lib;eventd.lib;event_cored.lib;event_extrad.lib;event_openssld.lib;libwebpdecoder.lib;libwebpdemux.lib;avif.lib;dav1d.lib;yuv.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <AdditionalLibraryDirectories>$(SolutionDir)libarchive\debug\lib;$(SolutionDir)libevent\debug\lib;$(SolutionDir)libwebp\debug\lib;$(SolutionDir)libavif\debug\lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
       <LargeAddressAware>true</LargeAddressAware>
       <IgnoreSpecificDefaultLibraries>msvcrt.lib;%(IgnoreSpecificDefaultLibraries)</IgnoreSpecificDefaultLibraries>
@@ -91,7 +91,7 @@
       <GenerateDebugInformation>true</GenerateDebugInformation>
       <EnableCOMDATFolding>true</EnableCOMDATFolding>
       <OptimizeReferences>true</OptimizeReferences>
-      <AdditionalDependencies>$(SolutionDir)mysql\libmysql.lib;ws2_32.lib;Iphlpapi.lib;rstrtmgr.lib;archive.lib;bz2.lib;lzma.lib;zlib.lib;zstd.lib;Cabinet.lib;$(SolutionDir)mongodb\lib\mongoc2.lib;$(SolutionDir)mongodb\lib\bson2.lib;$(SolutionDir)mongodb\lib\utf8proc_static.lib;Dnsapi.lib;Bcrypt.lib;Secur32.lib;Ncrypt.lib;Crypt32.lib;ws2_32.lib;$(SolutionDir)curl\lib\libcurl.lib;$(SolutionDir)hiredis\hiredis.lib;$(SolutionDir)hiredis\hiredis_ssl.lib;$(SolutionDir)OpenSSL\libssl.lib;$(SolutionDir)OpenSSL\libcrypto.lib;event.lib;event_core.lib;event_extra.lib;libwebpdecoder.lib;libwebpdemux.lib;avif.lib;dav1d.lib;yuv.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>$(SolutionDir)mysql\libmysql.lib;ws2_32.lib;Iphlpapi.lib;rstrtmgr.lib;archive.lib;bz2.lib;lzma.lib;zlib.lib;zstd.lib;Cabinet.lib;$(SolutionDir)mongodb\lib\mongoc2.lib;$(SolutionDir)mongodb\lib\bson2.lib;$(SolutionDir)mongodb\lib\utf8proc_static.lib;Dnsapi.lib;Bcrypt.lib;Secur32.lib;Ncrypt.lib;Crypt32.lib;ws2_32.lib;$(SolutionDir)curl\lib\libcurl.lib;$(SolutionDir)hiredis\hiredis.lib;$(SolutionDir)hiredis\hiredis_ssl.lib;$(SolutionDir)OpenSSL\libssl.lib;$(SolutionDir)OpenSSL\libcrypto.lib;event.lib;event_core.lib;event_extra.lib;event_openssl.lib;libwebpdecoder.lib;libwebpdemux.lib;avif.lib;dav1d.lib;yuv.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <AdditionalLibraryDirectories>$(SolutionDir)libarchive\lib;$(SolutionDir)libevent\lib;$(SolutionDir)libwebp\lib;$(SolutionDir)libavif\lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
       <LargeAddressAware>true</LargeAddressAware>
     </Link>
@@ -223,6 +223,14 @@
     <ClCompile Include="src\modules\sha1\LuaSHA1Main.cpp" />
     <ClCompile Include="sha256.c" />
     <ClCompile Include="src\modules\sha256\LuaSHA256Main.cpp" />
+    <ClCompile Include="src\modules\certificate\LuaCertificate.cpp" />
+    <ClCompile Include="src\modules\certificate\LuaCertificateBcrypt.cpp" />
+    <ClCompile Include="src\modules\certificate\LuaCertificateBuild.cpp" />
+    <ClCompile Include="src\modules\certificate\LuaCertificateKey.cpp" />
+    <ClCompile Include="src\modules\certificate\LuaCertificateSsh.cpp" />
+    <ClCompile Include="src\modules\certificate\LuaCertificateVerify.cpp" />
+    <ClCompile Include="src\modules\certificate\LuaCertificateX509.cpp" />
+    <ClCompile Include="src\modules\certificate\LuaCertificateMain.cpp" />
     <ClCompile Include="src\modules\stream\LuaStream.cpp" />
     <ClCompile Include="miniz.c" />
     <ClCompile Include="src\modules\stream\LuaStreamFile.cpp" />
@@ -414,6 +422,10 @@
     <ClInclude Include="src\modules\sha1\LuaSHA1Main.h" />
     <ClInclude Include="sha256.h" />
     <ClInclude Include="src\modules\sha256\LuaSHA256Main.h" />
+    <ClInclude Include="src\modules\certificate\LuaCertificate.h" />
+    <ClInclude Include="src\modules\certificate\LuaCertificateBcrypt.h" />
+    <ClInclude Include="src\modules\certificate\LuaCertificateSsh.h" />
+    <ClInclude Include="src\modules\certificate\LuaCertificateMain.h" />
     <ClInclude Include="miniz.h" />
     <ClInclude Include="src\modules\stream\LuaStream.h" />
     <ClInclude Include="src\modules\stream\LuaStreamFile.h" />

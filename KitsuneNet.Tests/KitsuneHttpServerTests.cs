@@ -121,6 +121,142 @@ public sealed class KitsuneHttpServerTests
         r.String.ShouldBe("true");
     }
 
+    // TLS
+    [Fact]
+    public async Task Tls_Request_IsServedOverHttps()
+    {
+        using TlsTestCertificate certificate = TlsTestCertificate.Create();
+        var (engine, pump) = await StartLuaServer(
+            "127.0.0.1:19830",
+            "resp:Send('secure ' .. req:GetUrl())",
+            $"{{ cert = '{certificate.LuaCertPath}', privatekey = '{certificate.LuaKeyPath}' }}");
+
+        using var client = new HttpClient(certificate.CreateHandler()) { Timeout = TimeSpan.FromSeconds(4) };
+        string first = await client.GetStringAsync("https://127.0.0.1:19830/one");
+        string second = await client.GetStringAsync("https://localhost:19830/two");
+        await StopLuaServer(engine, pump);
+
+        first.ShouldBe("secure /one");
+        second.ShouldBe("secure /two");
+    }
+
+    [Fact]
+    public async Task Tls_PlainHttpClient_CannotTalkToTheTlsPort()
+    {
+        using TlsTestCertificate certificate = TlsTestCertificate.Create();
+        var (engine, pump) = await StartLuaServer(
+            "127.0.0.1:19831",
+            "resp:Send('secret')",
+            $"{{ cert = '{certificate.LuaCertPath}', privatekey = '{certificate.LuaKeyPath}' }}");
+
+        using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(4) };
+        await Should.ThrowAsync<Exception>(() => client.GetStringAsync("http://127.0.0.1:19831/"));
+        await StopLuaServer(engine, pump);
+    }
+
+    [Fact]
+    public async Task Tls_PostBody_RoundTrips()
+    {
+        using TlsTestCertificate certificate = TlsTestCertificate.Create();
+        var (engine, pump) = await StartLuaServer(
+            "127.0.0.1:19832",
+            "resp:Send(req:GetBody())",
+            $"{{ cert = '{certificate.LuaCertPath}', privatekey = '{certificate.LuaKeyPath}' }}");
+
+        using var client = new HttpClient(certificate.CreateHandler()) { Timeout = TimeSpan.FromSeconds(4) };
+        string payload = new('x', 200_000);
+        using HttpResponseMessage response = await client.PostAsync("https://127.0.0.1:19832/echo", new StringContent(payload));
+        string body = await response.Content.ReadAsStringAsync();
+        await StopLuaServer(engine, pump);
+
+        body.ShouldBe(payload);
+    }
+
+    [Theory]
+    [InlineData("ec", 19835)]
+    [InlineData("rsa", 19836)]
+    public async Task Tls_CertificateFromTheCertificateModule_IsServed(string type, int port)
+    {
+        string directory = Path.Combine(Path.GetTempPath(), "_kitsune_tls_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            string certPath = Path.Combine(directory, "cert.pem").Replace('\\', '/');
+            string keyPath = Path.Combine(directory, "key.pem").Replace('\\', '/');
+            using (KitsuneEngine generator = new())
+            {
+                await generator.ExecuteStringAsync($@"
+                    local key = Certificate.GenerateKey({{ Type = '{type}', Bits = 2048 }})
+                    local cert = Certificate.SelfSign(key, {{ CommonName = 'localhost', DnsNames = {{ 'localhost' }}, IpAddresses = {{ '127.0.0.1' }} }})
+                    local file = assert(io.open('{certPath}', 'w'))
+                    file:write(cert:ToPem())
+                    file:close()
+                    file = assert(io.open('{keyPath}', 'w'))
+                    file:write(key:ToPem())
+                    file:close()
+                ");
+            }
+            string thumbprint = System.Security.Cryptography.X509Certificates.X509Certificate2.CreateFromPem(File.ReadAllText(certPath)).Thumbprint;
+
+            var (engine, pump) = await StartLuaServer(
+                $"127.0.0.1:{port}",
+                "resp:Send('module cert ' .. req:GetUrl())",
+                $"{{ cert = '{certPath}', privatekey = '{keyPath}' }}");
+
+            using var handler = new HttpClientHandler
+            {
+                ServerCertificateCustomValidationCallback = (_, presented, _, _) => presented?.Thumbprint == thumbprint,
+            };
+            using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(4) };
+            string body = await client.GetStringAsync($"https://127.0.0.1:{port}/one");
+            await StopLuaServer(engine, pump);
+
+            body.ShouldBe("module cert /one");
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Listen_TlsWithoutPrivateKey_ReturnsNilAndError()
+    {
+        using TlsTestCertificate certificate = TlsTestCertificate.Create();
+        using KitsuneEngine engine = new();
+        LuaValue r = await engine.ExecuteStringAsync($@"
+            local s, err = HttpServer.Listen('127.0.0.1:19833', {{ cert = '{certificate.LuaCertPath}' }})
+            return tostring(s) .. '|' .. tostring(err)
+        ");
+        r.String.ShouldBe("nil|HttpServer: TLS needs both cert and privatekey file paths");
+    }
+
+    [Fact]
+    public async Task Listen_TlsMissingFile_ReturnsNilAndError()
+    {
+        using TlsTestCertificate certificate = TlsTestCertificate.Create();
+        using KitsuneEngine engine = new();
+        LuaValue r = await engine.ExecuteStringAsync($@"
+            local s, err = HttpServer.Listen('127.0.0.1:19834', {{ cert = '{certificate.LuaCertPath}.missing', privatekey = '{certificate.LuaKeyPath}' }})
+            return tostring(s) .. '|' .. tostring(tostring(err):find('failed to load the TLS certificate', 1, true) ~= nil)
+        ");
+        r.String.ShouldBe("nil|true");
+    }
+
+    [Fact]
+    public async Task Listen_TlsKeyThatDoesNotMatchTheCertificate_ReturnsNilAndError()
+    {
+        using TlsTestCertificate certificate = TlsTestCertificate.Create();
+        using TlsTestCertificate other = TlsTestCertificate.Create();
+        using KitsuneEngine engine = new();
+        LuaValue r = await engine.ExecuteStringAsync($@"
+            local s, err = HttpServer.Listen('127.0.0.1:19835', {{ cert = '{certificate.LuaCertPath}', privatekey = '{other.LuaKeyPath}' }})
+            return tostring(s) .. '|' .. tostring(err)
+        ");
+        r.String.ShouldStartWith("nil|HttpServer: ");
+        r.String.ShouldContain("key");
+    }
+
     // Response body
     [Fact]
     public async Task Server_GET_ResponseBodyIsReturned()
@@ -889,14 +1025,14 @@ public sealed class KitsuneHttpServerTests
     }
 
     private static async Task<(KitsuneEngine Engine, Task PumpTask)> StartLuaServer(
-        string port, string handlerLua)
+        string port, string handlerLua, string listenOptionsLua = "nil")
     {
         var engine = new KitsuneEngine();
 
         // Script 1: bind the server — completes synchronously once the port is open.
         await engine.ExecuteStringAsync($$"""
             _stop   = false
-            _server = assert(HttpServer.Listen('{{port}}'))
+            _server = assert(HttpServer.Listen('{{port}}', {{listenOptionsLua}}))
             _server:SetOnDisconnect(function(req) end)
             _handler = function(req)
                 local resp = req:GetResponse()

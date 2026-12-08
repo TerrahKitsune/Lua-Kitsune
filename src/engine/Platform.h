@@ -24,6 +24,9 @@
 #	ifndef KITSUNE_HTTP
 #		define KITSUNE_HTTP
 #	endif
+#	ifndef KITSUNE_CERTIFICATE
+#		define KITSUNE_CERTIFICATE
+#	endif
 #endif
 
 #ifdef _WIN32

@@ -7,7 +7,10 @@
 #include <event2/http.h>
 #include <event2/buffer.h>
 #include <event2/bufferevent.h>
+#include <event2/bufferevent_ssl.h>
 #include <event2/keyvalq_struct.h>
+#include <openssl/err.h>
+#include <openssl/ssl.h>
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -570,6 +573,10 @@ static void ServerTeardown(LuaHttpServer* s, lua_State* L) {
 		event_base_free(s->base);
 		s->base = NULL;
 	}
+	if (s->tlsContext) {
+		SSL_CTX_free(s->tlsContext);
+		s->tlsContext = NULL;
+	}
 
 	/* Drain any nodes not already cleaned up by close callbacks */
 	for (HttpOpenConnection* cur = s->queueHead; cur; ) {
@@ -790,6 +797,64 @@ static int AcceptBody(lua_State* L) {
 	return AcceptCont(L, LUA_OK, (lua_KContext)s);
 }
 
+/* TLS */
+
+/* Each accepted connection gets its own SSL session on top of the shared context. */
+static struct bufferevent* TlsConnectionCb(struct event_base* base, void* arg) {
+	SSL* ssl = SSL_new((SSL_CTX*)arg);
+	if (!ssl)
+		return NULL;
+	struct bufferevent* bev = bufferevent_openssl_socket_new(base, -1, ssl, BUFFEREVENT_SSL_ACCEPTING, BEV_OPT_CLOSE_ON_FREE);
+	if (!bev) {
+		SSL_free(ssl);
+		return NULL;
+	}
+	/* HTTP framing already tells where a message ends, so a peer that drops the
+	   connection without close_notify is not an error. */
+	bufferevent_openssl_set_allow_dirty_shutdown(bev, 1);
+	return bev;
+}
+
+static void WriteTlsError(const char* what, char* error, size_t errorSize) {
+	char detail[160] = "";
+	unsigned long code = ERR_get_error();
+	if (code)
+		ERR_error_string_n(code, detail, sizeof(detail));
+	ERR_clear_error();
+	snprintf(error, errorSize, "HttpServer: %s%s%s", what, code ? ": " : "", detail);
+}
+
+/* Loads the PEM certificate chain and private key and serves every connection over TLS.
+   On failure writes the reason to `error` and leaves the server without TLS. */
+static bool EnableTls(LuaHttpServer* s, const char* certPath, const char* keyPath, char* error, size_t errorSize) {
+	SSL_CTX* context = SSL_CTX_new(TLS_server_method());
+	if (!context) {
+		WriteTlsError("failed to create the TLS context", error, errorSize);
+		return false;
+	}
+	SSL_CTX_set_min_proto_version(context, TLS1_2_VERSION);
+
+	if (SSL_CTX_use_certificate_chain_file(context, certPath) != 1) {
+		WriteTlsError("failed to load the TLS certificate", error, errorSize);
+		SSL_CTX_free(context);
+		return false;
+	}
+	if (SSL_CTX_use_PrivateKey_file(context, keyPath, SSL_FILETYPE_PEM) != 1) {
+		WriteTlsError("failed to load the TLS private key", error, errorSize);
+		SSL_CTX_free(context);
+		return false;
+	}
+	if (SSL_CTX_check_private_key(context) != 1) {
+		WriteTlsError("the TLS private key does not match the certificate", error, errorSize);
+		SSL_CTX_free(context);
+		return false;
+	}
+
+	s->tlsContext = context;
+	evhttp_set_bevcb(s->http, TlsConnectionCb, context);
+	return true;
+}
+
 int HttpServer_Listen(lua_State* L) {
 	const char* addr = luaL_checkstring(L, 1);
 
@@ -837,16 +902,28 @@ int HttpServer_Listen(lua_State* L) {
 
 	evhttp_set_gencb(s->http, HttpRequestCb, s);
 
-	/* TLS is not supported without the OpenSSL libevent feature */
 	if (lua_istable(L, 2)) {
 		lua_getfield(L, 2, "cert");
-		bool hasCert = !lua_isnil(L, -1);
-		lua_pop(L, 1);
-		if (hasCert) {
+		lua_getfield(L, 2, "privatekey");
+		const char* certPath = lua_isstring(L, -2) ? lua_tostring(L, -2) : NULL;
+		const char* keyPath  = lua_isstring(L, -1) ? lua_tostring(L, -1) : NULL;
+		bool        wantsTls = !lua_isnil(L, -2) || !lua_isnil(L, -1);
+
+		char tlsError[256] = "";
+		bool tlsReady = !wantsTls;
+		if (wantsTls) {
+			if (!certPath || !keyPath)
+				snprintf(tlsError, sizeof(tlsError), "HttpServer: TLS needs both cert and privatekey file paths");
+			else
+				tlsReady = EnableTls(s, certPath, keyPath, tlsError, sizeof(tlsError));
+		}
+		lua_pop(L, 2);
+
+		if (!tlsReady) {
 			ServerTeardown(s, L);
 			lua_pop(L, 1);
 			lua_pushnil(L);
-			lua_pushstring(L, "HttpServer: TLS not supported (libevent built without OpenSSL feature)");
+			lua_pushstring(L, tlsError);
 			return 2;
 		}
 	}

@@ -66,29 +66,90 @@ public sealed class McpHttpTests
 
     // Create
     [Fact]
-    public async Task Create_HttpWithoutAddress_Throws()
+    public async Task Create_HttpWithoutPort_Throws()
     {
         using KitsuneEngine engine = new();
         LuaValue r = await engine.ExecuteStringAsync(@"
             local ok, err = pcall(MCP.Create, { Transport = 'http' })
             return tostring(ok) .. '|' .. tostring(err)
         ");
-        r.String.ShouldBe("false|MCP.Create: the http transport needs an Address (\"127.0.0.1:port\")");
+        r.String.ShouldBe("false|MCP.Create: the http transport needs a Port between 1 and 65535");
     }
 
     [Fact]
-    public async Task Create_HttpNonLoopbackAddress_Throws()
+    public async Task Create_InvalidPort_Throws()
     {
         using KitsuneEngine engine = new();
         LuaValue r = await engine.ExecuteStringAsync(@"
             local out = {}
-            for _, address in ipairs({ '0.0.0.0:19909', ':19909', '192.168.1.10:19909', '127.0.0.1', '[::1]:19909' }) do
-                local ok, err = pcall(MCP.Create, { Transport = 'http', Address = address })
-                out[#out + 1] = tostring(ok) .. ':' .. tostring(tostring(err):find('is not a loopback address', 1, true) ~= nil)
+            for _, port in ipairs({ 0, 65536, 80.5, '8785x', true }) do
+                local ok, err = pcall(MCP.Create, { Transport = 'http', Port = port })
+                out[#out + 1] = tostring(ok) .. ':' .. tostring(tostring(err):find('needs a Port', 1, true) ~= nil)
             end
             return table.concat(out, ' ')
         ");
         r.String.ShouldBe("false:true false:true false:true false:true false:true");
+    }
+
+    [Fact]
+    public async Task Create_Address_Throws()
+    {
+        using KitsuneEngine engine = new();
+        LuaValue r = await engine.ExecuteStringAsync(@"
+            local ok, err = pcall(MCP.Create, { Transport = 'http', Address = '127.0.0.1:19909', Port = 19909 })
+            return tostring(ok) .. '|' .. tostring(err)
+        ");
+        r.String.ShouldBe("false|MCP.Create: Address is not a setting, use Port (http binds 127.0.0.1, https binds all addresses)");
+    }
+
+    [Fact]
+    public async Task Create_ApiKeyThatIsNotANonEmptyString_Throws()
+    {
+        using KitsuneEngine engine = new();
+        LuaValue r = await engine.ExecuteStringAsync(@"
+            local out = {}
+            for _, key in ipairs({ '', 5, true }) do
+                local ok, err = pcall(MCP.Create, { Transport = 'http', Port = 19909, ApiKey = key })
+                out[#out + 1] = tostring(ok) .. ':' .. tostring(err)
+            end
+            return table.concat(out, ' ')
+        ");
+        r.String.ShouldBe(string.Join(" ", Enumerable.Repeat("false:MCP.Create: ApiKey must be a non-empty string", 3)));
+    }
+
+    [Fact]
+    public async Task Create_HttpsWithoutApiKeyCertFileOrKeyFile_Throws()
+    {
+        using KitsuneEngine engine = new();
+        LuaValue r = await engine.ExecuteStringAsync(@"
+            local out = {}
+            for _, settings in ipairs({
+                { Port = 19909 },
+                { Port = 19909, ApiKey = 'k' },
+                { Port = 19909, ApiKey = 'k', CertFile = 'cert.pem' },
+            }) do
+                settings.Transport = 'https'
+                local ok, err = pcall(MCP.Create, settings)
+                out[#out + 1] = tostring(ok) .. ':' .. tostring(err)
+            end
+            return table.concat(out, '|')
+        ");
+        r.String.ShouldBe(
+            "false:MCP.Create: the https transport needs an ApiKey"
+            + "|false:MCP.Create: the https transport needs a CertFile"
+            + "|false:MCP.Create: the https transport needs a KeyFile");
+    }
+
+    [Fact]
+    public async Task Create_Https_BindsAllAddressesAndHttpBindsLoopback()
+    {
+        using KitsuneEngine engine = new();
+        LuaValue r = await engine.ExecuteStringAsync(@"
+            local https = MCP.Create({ Transport = 'https', Port = 19909, ApiKey = 'k', CertFile = 'cert.pem', KeyFile = 'key.pem' })
+            local http = MCP.Create({ Transport = 'http', Port = 19909 })
+            return type(https) .. '|' .. type(http)
+        ");
+        r.String.ShouldBe("userdata|userdata");
     }
 
     [Fact]
@@ -99,7 +160,7 @@ public sealed class McpHttpTests
             local ok, err = pcall(MCP.Create, { Transport = 'tcp' })
             return tostring(ok) .. '|' .. tostring(err)
         ");
-        r.String.ShouldBe("false|MCP.Create: Transport must be \"stdio\" or \"http\"");
+        r.String.ShouldBe("false|MCP.Create: Transport must be \"stdio\", \"http\" or \"https\"");
     }
 
     [Fact]
@@ -108,8 +169,8 @@ public sealed class McpHttpTests
         using KitsuneEngine engine = new();
         LuaValue r = await engine.ExecuteStringAsync(@"
             local stdio = MCP.Create({ Transport = 'stdio' })
-            local a = MCP.Create({ Transport = 'http', Address = '127.0.0.1:19909' })
-            local b = MCP.Create({ Transport = 'http', Address = '127.0.0.1:19909' })
+            local a = MCP.Create({ Transport = 'http', Port = 19909 })
+            local b = MCP.Create({ Transport = 'http', Port = 19909 })
             return tostring(a ~= stdio) .. '|' .. tostring(a ~= b) .. '|' .. tostring(MCP.Create() == stdio)
         ");
         r.String.ShouldBe("true|true|true");
@@ -121,7 +182,7 @@ public sealed class McpHttpTests
     {
         await using var server = await McpHttpServer.StartAsync();
         LuaValue r = await server.Engine.ExecuteStringAsync($@"
-            local second = MCP.Create({{ Transport = 'http', Address = '127.0.0.1:{server.Port}' }})
+            local second = MCP.Create({{ Transport = 'http', Port = {server.Port} }})
             local ok, err = second:Start()
             return tostring(ok) .. '|' .. type(err) .. '|' .. tostring(second:IsRunning())
         ");
@@ -342,6 +403,156 @@ public sealed class McpHttpTests
         response.Headers.Contains("Access-Control-Allow-Origin").ShouldBeFalse();
     }
 
+    // API key
+    [Theory]
+    [InlineData(null)]
+    [InlineData("Bearer wrong")]
+    [InlineData("Bearer secre")]
+    [InlineData("Bearer secret2")]
+    [InlineData("Basic secret")]
+    [InlineData("secret")]
+    public async Task ApiKey_MissingOrWrong_Returns401(string? authorization)
+    {
+        await using var server = await McpHttpServer.StartAsync(initialize: false, apiKey: "secret");
+        using HttpResponseMessage response = await server.PostAsync(
+            McpHttpServer.InitializeJson,
+            withSession: false,
+            configure: m =>
+            {
+                if (authorization is not null)
+                {
+                    m.Headers.TryAddWithoutValidation("Authorization", authorization);
+                }
+            });
+
+        response.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        response.Headers.WwwAuthenticate.Single().Scheme.ShouldBe("Bearer");
+        JsonNode error = JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
+        error["error"]!["code"]!.GetValue<int>().ShouldBe(-32600);
+    }
+
+    [Fact]
+    public async Task ApiKey_Correct_IsAccepted()
+    {
+        await using var server = await McpHttpServer.StartAsync(initialize: false, apiKey: "secret");
+        using HttpResponseMessage response = await server.PostAsync(
+            McpHttpServer.InitializeJson,
+            withSession: false,
+            configure: m => WithBearer(m, "secret"));
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task ApiKey_AlsoGuardsDeleteAndGet()
+    {
+        await using var server = await McpHttpServer.StartAsync(initialize: false, apiKey: "secret");
+        using HttpResponseMessage deleted = await server.SendAsync(HttpMethod.Delete);
+        using HttpResponseMessage got = await server.SendAsync(HttpMethod.Get);
+
+        deleted.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        got.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task ApiKey_ForeignOrigin_IsAcceptedWithTheKey()
+    {
+        await using var server = await McpHttpServer.StartAsync(initialize: false, apiKey: "secret");
+        using HttpResponseMessage response = await server.PostAsync(
+            McpHttpServer.InitializeJson,
+            withSession: false,
+            configure: m =>
+            {
+                m.Headers.TryAddWithoutValidation("Origin", "https://proxy.example");
+                WithBearer(m, "secret");
+            });
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        response.Headers.GetValues("Access-Control-Allow-Origin").Single().ShouldBe("https://proxy.example");
+    }
+
+    [Fact]
+    public async Task ApiKey_ForeignOrigin_WithoutTheKeyIsStillRejected()
+    {
+        await using var server = await McpHttpServer.StartAsync(initialize: false, apiKey: "secret");
+        using HttpResponseMessage response = await server.PostAsync(
+            McpHttpServer.InitializeJson,
+            withSession: false,
+            configure: m => m.Headers.TryAddWithoutValidation("Origin", "https://evil.example"));
+
+        response.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task ApiKey_Preflight_NeedsNoKey()
+    {
+        await using var server = await McpHttpServer.StartAsync(initialize: false, apiKey: "secret");
+        using HttpResponseMessage response = await server.SendAsync(HttpMethod.Options, m =>
+        {
+            m.Headers.TryAddWithoutValidation("Origin", "https://proxy.example");
+            m.Headers.TryAddWithoutValidation("Access-Control-Request-Method", "POST");
+            m.Headers.TryAddWithoutValidation("Access-Control-Request-Headers", "authorization,content-type");
+        });
+
+        response.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        response.Headers.GetValues("Access-Control-Allow-Origin").Single().ShouldBe("https://proxy.example");
+        response.Headers.GetValues("Access-Control-Allow-Headers").Single().ShouldBe("authorization,content-type");
+    }
+
+    [Fact]
+    public async Task NoApiKey_NeedsNoAuthorization()
+    {
+        await using var server = await McpHttpServer.StartAsync(initialize: false);
+        using HttpResponseMessage response = await server.PostAsync(McpHttpServer.InitializeJson, withSession: false);
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task Https_ServesOverTlsAndRequiresTheKey()
+    {
+        using TlsTestCertificate certificate = TlsTestCertificate.Create();
+        int port = TakePort();
+        using var engine = new KitsuneEngine();
+        await engine.ExecuteStringAsync($@"
+            _mcp = MCP.Create({{ Name = 'test', Version = '1', Transport = 'https', Port = {port},
+                ApiKey = 'secret', CertFile = '{certificate.LuaCertPath}', KeyFile = '{certificate.LuaKeyPath}' }}, {{}})
+            assert(_mcp:Start())
+        ");
+        Task keepAlive = Task.Run(() => engine.ExecuteStringAsync("while _mcp:IsRunning() do Sleep(5) end"));
+
+        try
+        {
+            using var client = new McpHttpClient(port, certificate.CreateHandler());
+            using HttpResponseMessage rejected = await client.SendAsync(HttpMethod.Post, McpHttpClient.InitializeJson, withSession: false);
+            rejected.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+
+            using HttpResponseMessage accepted = await client.SendAsync(
+                HttpMethod.Post, McpHttpClient.InitializeJson, withSession: false, configure: m => WithBearer(m, "secret"));
+            accepted.StatusCode.ShouldBe(HttpStatusCode.OK);
+
+            using var plain = new McpHttpClient(port);
+            await Should.ThrowAsync<Exception>(() => plain.SendAsync(HttpMethod.Post, McpHttpClient.InitializeJson, withSession: false));
+        }
+        finally
+        {
+            await engine.ExecuteStringAsync("_mcp:Stop()");
+            await keepAlive.WaitAsync(TimeSpan.FromSeconds(10));
+        }
+    }
+
+    [Fact]
+    public async Task Https_UnreadableCertFile_FailsStart()
+    {
+        using TlsTestCertificate certificate = TlsTestCertificate.Create();
+        using var engine = new KitsuneEngine();
+        LuaValue r = await engine.ExecuteStringAsync($@"
+            local mcp = MCP.Create({{ Transport = 'https', Port = {TakePort()}, ApiKey = 'k',
+                CertFile = '{certificate.LuaCertPath}.missing', KeyFile = '{certificate.LuaKeyPath}' }})
+            local ok, err = mcp:Start()
+            return tostring(ok) .. '|' .. tostring(tostring(err):find('failed to load the TLS certificate', 1, true) ~= nil) .. '|' .. tostring(mcp:IsRunning())
+        ");
+        r.String.ShouldBe("false|true|false");
+    }
+
     [Fact]
     public async Task Delete_EndsTheSession()
     {
@@ -527,7 +738,7 @@ public sealed class McpHttpTests
         string script = Path.Combine(Path.GetTempPath(), "_kitsune_mcp_http_" + Guid.NewGuid().ToString("N") + ".lua");
         await File.WriteAllTextAsync(script, $@"
             local context = {{}}
-            local mcp = MCP.Create({{ Name = 'test', Version = '1', Transport = 'http', Address = '127.0.0.1:{port}' }}, context)
+            local mcp = MCP.Create({{ Name = 'test', Version = '1', Transport = 'http', Port = {port} }}, context)
             mcp:AddTool('line', '', {{}}, function(context) return tostring(context.line) end)
             mcp:AddTool('quit', '', {{}}, function() mcp:Stop() return 'bye' end)
             assert(mcp:Start())
@@ -577,6 +788,9 @@ public sealed class McpHttpTests
 
     private static int TakePort() => Interlocked.Increment(ref nextPort);
 
+    private static void WithBearer(HttpRequestMessage message, string key)
+        => message.Headers.TryAddWithoutValidation("Authorization", "Bearer " + key);
+
     // Server side: an engine running an HTTP MCP server in the global _mcp, plus a client for it.
     private sealed class McpHttpServer : IAsyncDisposable
     {
@@ -605,12 +819,13 @@ public sealed class McpHttpTests
             set => client.CloseConnectionAfterEachRequest = value;
         }
 
-        public static async Task<McpHttpServer> StartAsync(string toolsLua = "", bool initialize = true)
+        public static async Task<McpHttpServer> StartAsync(string toolsLua = "", bool initialize = true, string? apiKey = null)
         {
             int port = TakePort();
             var engine = new KitsuneEngine();
+            string apiKeySetting = apiKey is null ? string.Empty : $", ApiKey = '{apiKey}'";
             await engine.ExecuteStringAsync($@"
-                _mcp = MCP.Create({{ Name = 'test', Version = '1', Transport = 'http', Address = '127.0.0.1:{port}' }}, {{}})
+                _mcp = MCP.Create({{ Name = 'test', Version = '1', Transport = 'http', Port = {port}{apiKeySetting} }}, {{}})
                 {toolsLua}
                 assert(_mcp:Start())
             ");
@@ -685,13 +900,16 @@ public sealed class McpHttpTests
             @"{""jsonrpc"":""2.0"",""id"":1,""method"":""initialize"",""params"":{""protocolVersion"":""" + ProtocolVersion
             + @""",""capabilities"":{""elicitation"":{}},""clientInfo"":{""name"":""tests"",""version"":""1""}}}";
 
-        private readonly HttpClient http = new() { Timeout = TimeSpan.FromSeconds(10) };
+        private readonly HttpClient http;
         private readonly string baseUrl;
         private int nextId = 1;
 
-        public McpHttpClient(int port)
+        public McpHttpClient(int port, HttpMessageHandler? tlsHandler = null)
         {
-            baseUrl = $"http://127.0.0.1:{port}";
+            http = tlsHandler is null
+                ? new HttpClient { Timeout = TimeSpan.FromSeconds(10) }
+                : new HttpClient(tlsHandler) { Timeout = TimeSpan.FromSeconds(10) };
+            baseUrl = $"{(tlsHandler is null ? "http" : "https")}://127.0.0.1:{port}";
         }
 
         public string? SessionId { get; private set; }

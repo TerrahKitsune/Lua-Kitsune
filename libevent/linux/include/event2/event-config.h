@@ -202,7 +202,7 @@
 /* #undef EVENT__HAVE_AFUNIX_H */
 
 /* Define if the system has openssl */
-/* #undef EVENT__HAVE_OPENSSL */
+#define EVENT__HAVE_OPENSSL 1
 
 /* Define if the system has mbedtls */
 /* #undef EVENT__HAVE_MBEDTLS */

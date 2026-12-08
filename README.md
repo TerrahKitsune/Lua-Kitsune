@@ -39,6 +39,7 @@ All modules are compiled into `KitsuneEngine` and available as globals. Some of 
 | `Kafka` | Kafka producer and consumer (librdkafka) |
 | `MCP` | Model Context Protocol server over stdin/stdout |
 | `Process` | Spawn and talk to child processes |
+| `Certificate` | Generate, load, inspect, sign and verify X.509 certificates and RSA/EC/Ed25519 keys, including SSH keys (OpenSSL) |
 
 **Databases**
 
@@ -413,6 +414,7 @@ Optional modules are off by default and can be switched on one at a time, or all
 | `KITSUNE_KAFKA` | librdkafka ≥ 1.9 |
 | `KITSUNE_ARCHIVE` | libarchive ≥ 3.2 |
 | `KITSUNE_MONGO` | libmongoc 2.x (or 1.x ≥ 1.17) |
+| `KITSUNE_CERTIFICATE` | OpenSSL ≥ 3.0 |
 | `KITSUNE_WEBP` | libwebp with libwebpdemux (WebP decoding in `Image`) |
 | `KITSUNE_AVIF` | libavif with an AV1 decoder such as dav1d (AVIF decoding in `Image`) |
 | `KITSUNE_IMGUI` | SDL2 and OpenGL |

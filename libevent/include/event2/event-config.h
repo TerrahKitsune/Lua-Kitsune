@@ -10,15 +10,15 @@
 #define EVENT2_EVENT_CONFIG_H_INCLUDED_
 
 /* Numeric representation of the version */
-#define EVENT__NUMERIC_VERSION 0x02020001
-#define EVENT__PACKAGE_VERSION "2.2.0"
+#define EVENT__NUMERIC_VERSION 0x02020200
+#define EVENT__PACKAGE_VERSION "2.2.2"
 
 #define EVENT__VERSION_MAJOR 2
 #define EVENT__VERSION_MINOR 2
-#define EVENT__VERSION_PATCH 0
+#define EVENT__VERSION_PATCH 2
 
 /* Version number of package */
-#define EVENT__VERSION "2.2.0-alpha-dev"
+#define EVENT__VERSION "2.2.2-alpha-dev"
 
 /* Name of package */
 #define EVENT__PACKAGE "libevent"
@@ -42,7 +42,7 @@
 /* #undef EVENT__DISABLE_MM_REPLACEMENT */
 
 /* Define if libevent should not be compiled with thread support */
-#define EVENT__DISABLE_THREAD_SUPPORT 1
+/* #undef EVENT__DISABLE_THREAD_SUPPORT */
 
 /* Define to 1 if you have the `accept4' function. */
 /* #undef EVENT__HAVE_ACCEPT4 */
@@ -53,15 +53,8 @@
 /* Define to 1 if you have the `arc4random_buf' function. */
 /* #undef EVENT__HAVE_ARC4RANDOM_BUF */
 
-/* Define to 1 if you have the `arc4random_addrandom' function. */
-/* #undef EVENT__HAVE_ARC4RANDOM_ADDRANDOM */
-
-/* Define if clock_gettime is available in libc */
-/* #undef EVENT__DNS_USE_CPU_CLOCK_FOR_ID */
-
-/* Define is no secure id variant is available */
-/* #undef EVENT__DNS_USE_GETTIMEOFDAY_FOR_ID */
-#define EVENT__DNS_USE_FTIME_FOR_ID 1
+/* Define to 1 if you have the `arc4random_stir' function. */
+/* #undef EVENT__HAVE_ARC4RANDOM_STIR */
 
 /* Define to 1 if you have the <arpa/inet.h> header file. */
 /* #undef EVENT__HAVE_ARPA_INET_H */
@@ -87,12 +80,6 @@
 /* Define to 1 if fd_mask type is defined */
 /* #undef EVENT__HAVE_FD_MASK */
 
-/* Define to 1 if the <sys/queue.h> header file defines TAILQ_FOREACH. */
-/* #undef EVENT__HAVE_TAILQFOREACH */
-
-/* Define to 1 if you have the <dlfcn.h> header file. */
-/* #undef EVENT__HAVE_DLFCN_H */
-
 /* Define if your system supports the epoll system calls */
 /* #undef EVENT__HAVE_EPOLL */
 
@@ -101,9 +88,6 @@
 
 /* Define to 1 if you have the `epoll_pwait2' function. */
 /* #undef EVENT__HAVE_EPOLL_PWAIT2 */
-
-/* Define to 1 if you have the `epoll_ctl' function. */
-/* #undef EVENT__HAVE_EPOLL_CTL */
 
 /* Define if your system supports the wepoll module */
 #define EVENT__HAVE_WEPOLL 1
@@ -187,9 +171,6 @@
 /* Define to 1 if you have the <mach/mach.h> header file. */
 /* #undef EVENT__HAVE_MACH_MACH_H */
 
-/* Define to 1 if you have the <memory.h> header file. */
-#define EVENT__HAVE_MEMORY_H 1
-
 /* Define to 1 if you have the `mmap' function. */
 /* #undef EVENT__HAVE_MMAP */
 
@@ -211,6 +192,9 @@
 /* Define to 1 if you have the <netinet/tcp.h> header file. */
 /* #undef EVENT__HAVE_NETINET_TCP_H */
 
+/* Define to 1 if you have the <sys/auxv.h> header file. */
+/* #undef EVENT__HAVE_SYS_AUXV_H */
+
 /* Define to 1 if you have the <sys/un.h> header file. */
 /* #undef EVENT__HAVE_SYS_UN_H */
 
@@ -218,7 +202,7 @@
 #define EVENT__HAVE_AFUNIX_H 1
 
 /* Define if the system has openssl */
-/* #undef EVENT__HAVE_OPENSSL */
+#define EVENT__HAVE_OPENSSL 1
 
 /* Define if the system has mbedtls */
 /* #undef EVENT__HAVE_MBEDTLS */
@@ -231,15 +215,6 @@
 
 /* Define to 1 if you have the `poll' function. */
 /* #undef EVENT__HAVE_POLL */
-
-/* Define to 1 if you have the <poll.h> header file. */
-/* #undef EVENT__HAVE_POLL_H */
-
-/* Define to 1 if you have the `port_create' function. */
-/* #undef EVENT__HAVE_PORT_CREATE */
-
-/* Define to 1 if you have the <port.h> header file. */
-/* #undef EVENT__HAVE_PORT_H */
 
 /* Define if we have pthreads on this system */
 /* #undef EVENT__HAVE_PTHREADS */
@@ -268,11 +243,14 @@
 /* Define to 1 if you have the `sendfile' function. */
 /* #undef EVENT__HAVE_SENDFILE */
 
+/* Define to 1 if you have the `pread' function. */
+/* #undef EVENT__HAVE_PREAD */
+
 /* Define to 1 if you have the `sigaction' function. */
 /* #undef EVENT__HAVE_SIGACTION */
 
-/* Define to 1 if you have the `signal' function. */
-#define EVENT__HAVE_SIGNAL 1
+/* Define to 1 if you have the `socketpair` function. */
+/* #undef EVENT__HAVE_SOCKETPAIR */
 
 /* Define to 1 if you have the `strsignal' function. */
 /* #undef EVENT__HAVE_STRSIGNAL */
@@ -289,11 +267,11 @@
 /* Define to 1 if you have the <stdlib.h> header file. */
 #define EVENT__HAVE_STDLIB_H 1
 
-/* Define to 1 if you have the <string.h> header file. */
-#define EVENT__HAVE_STRING_H 1
-
 /* Define to 1 if you have the `strlcpy' function. */
 /* #undef EVENT__HAVE_STRLCPY */
+
+/* Define to 1 if you have the 'strndup' function. */
+/* #undef EVENT__HAVE_STRNDUP */
 
 /* Define to 1 if you have the `strsep' function. */
 /* #undef EVENT__HAVE_STRSEP */
@@ -310,17 +288,14 @@
 /* Define to 1 if you have the `_gmtime64' function. */
 #define EVENT__HAVE__GMTIME64 1
 
+/* Define to 1 if you have the `BCryptGenRandom' function. */
+#define EVENT__HAVE_BCRYPTGENRANDOM 1
+
 /* Define to 1 if the system has the type `struct addrinfo'. */
 #define EVENT__HAVE_STRUCT_ADDRINFO 1
 
 /* Define to 1 if the system has the type `struct in6_addr'. */
 #define EVENT__HAVE_STRUCT_IN6_ADDR 1
-
-/* Define to 1 if `s6_addr16' is member of `struct in6_addr'. */
-/* #undef EVENT__HAVE_STRUCT_IN6_ADDR_S6_ADDR16 */
-
-/* Define to 1 if `s6_addr32' is member of `struct in6_addr'. */
-/* #undef EVENT__HAVE_STRUCT_IN6_ADDR_S6_ADDR32 */
 
 /* Define to 1 if the system has the type `struct sockaddr_in6'. */
 #define EVENT__HAVE_STRUCT_SOCKADDR_IN6 1
@@ -349,14 +324,8 @@
 /* Define to 1 if you have the `sysctl' function. */
 /* #undef EVENT__HAVE_SYSCTL */
 
-/* Define to 1 if you have the <sys/epoll.h> header file. */
-/* #undef EVENT__HAVE_SYS_EPOLL_H */
-
 /* Define to 1 if you have the <sys/eventfd.h> header file. */
 /* #undef EVENT__HAVE_SYS_EVENTFD_H */
-
-/* Define to 1 if you have the <sys/event.h> header file. */
-/* #undef EVENT__HAVE_SYS_EVENT_H */
 
 /* Define to 1 if you have the <sys/ioctl.h> header file. */
 /* #undef EVENT__HAVE_SYS_IOCTL_H */
@@ -366,9 +335,6 @@
 
 /* Define to 1 if you have the <sys/param.h> header file. */
 /* #undef EVENT__HAVE_SYS_PARAM_H */
-
-/* Define to 1 if you have the <sys/queue.h> header file. */
-/* #undef EVENT__HAVE_SYS_QUEUE_H */
 
 /* Define to 1 if you have the <sys/resource.h> header file. */
 /* #undef EVENT__HAVE_SYS_RESOURCE_H */
@@ -412,18 +378,11 @@
 /* Define to 1 if you have the <errno.h> header file. */
 #define EVENT__HAVE_ERRNO_H 1
 
-/* Define if TAILQ_FOREACH is defined in <sys/queue.h> */
-/* #undef EVENT__HAVE_TAILQFOREACH */
-
 /* Define if timeradd is defined in <sys/time.h> */
 /* #undef EVENT__HAVE_TIMERADD */
 
 /* Define if timerclear is defined in <sys/time.h> */
 #define EVENT__HAVE_TIMERCLEAR 1
-
-/* Define if timercmp is defined in <sys/time.h> */
-#define EVENT__HAVE_TIMERCMP 1
-
 
 /* Define to 1 if you have the `timerfd_create' function. */
 /* #undef EVENT__HAVE_TIMERFD_CREATE */
@@ -458,12 +417,6 @@
 /* Define if kqueue works correctly with pipes */
 /* #undef EVENT__HAVE_WORKING_KQUEUE */
 
-#ifdef __USE_UNUSED_DEFINITIONS__
-/* Define to necessary symbol if this constant uses a non-standard name on your system. */
-/* XXX: Hello, this isn't even used, nor is it defined anywhere... - Ellzey */
-#define EVENT__PTHREAD_CREATE_JOINABLE 
-#endif
-
 /* The size of `pthread_t', as computed by sizeof. */
 #define EVENT__SIZEOF_PTHREAD_T 
 
@@ -478,9 +431,6 @@
 
 /* The size of `off_t', as computed by sizeof. */
 #define EVENT__SIZEOF_OFF_T 4
-
-#define EVENT__SIZEOF_SSIZE_T 8
-
 
 /* The size of a `short', as computed by sizeof. */
 #define EVENT__SIZEOF_SHORT 2
@@ -498,7 +448,7 @@
 #define EVENT__SIZEOF_TIME_T 8
 
 /* Define to `__inline__' or `__inline' if that's what the C compiler
-   calls it, or to nothing if 'inline' is not supported under any name.  */
+   calls it, or do nothing if 'inline' is not supported under any name.  */
 #ifndef __cplusplus
 /* why not c++?
  *
@@ -515,9 +465,6 @@
 
 #define EVENT__HAVE___func__ 1
 #define EVENT__HAVE___FUNCTION__ 1
-
-/* Define to `unsigned' if <sys/types.h> does not define. */
-#define EVENT__size_t size_t
 
 /* Define to unsigned int if you dont have it */
 #define EVENT__socklen_t socklen_t

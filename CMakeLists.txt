@@ -278,7 +278,29 @@ if(KITSUNE_ALL)
 	set(KITSUNE_MONGO    ON CACHE BOOL "Enabled by KITSUNE_ALL" FORCE)
 	set(KITSUNE_WEBP     ON CACHE BOOL "Enabled by KITSUNE_ALL" FORCE)
 	set(KITSUNE_AVIF     ON CACHE BOOL "Enabled by KITSUNE_ALL" FORCE)
+	set(KITSUNE_CERTIFICATE ON CACHE BOOL "Enabled by KITSUNE_ALL" FORCE)
 	target_compile_definitions(KitsuneEngine PRIVATE KITSUNE_ALL)
+endif()
+
+# ── Optional Certificate support (OpenSSL) ────────────────────────────────────
+option(KITSUNE_CERTIFICATE "Build the Certificate module (keys and X.509 certificates, requires OpenSSL 3)" OFF)
+
+if(KITSUNE_CERTIFICATE)
+	find_package(OpenSSL REQUIRED)
+
+	target_sources(KitsuneEngine PRIVATE
+		src/modules/certificate/LuaCertificate.cpp
+		src/modules/certificate/LuaCertificateBcrypt.cpp
+		src/modules/certificate/LuaCertificateBuild.cpp
+		src/modules/certificate/LuaCertificateKey.cpp
+		src/modules/certificate/LuaCertificateSsh.cpp
+		src/modules/certificate/LuaCertificateVerify.cpp
+		src/modules/certificate/LuaCertificateX509.cpp
+		src/modules/certificate/LuaCertificateMain.cpp
+	)
+
+	target_compile_definitions(KitsuneEngine PRIVATE KITSUNE_CERTIFICATE)
+	target_link_libraries(KitsuneEngine PRIVATE OpenSSL::SSL OpenSSL::Crypto)
 endif()
 
 # ── Optional MySQL support ────────────────────────────────────────────────────
@@ -307,24 +329,24 @@ if(KITSUNE_HTTP)
 	# Windows: pre-built .lib files in libevent/lib (or libevent/debug/lib).
 	# Linux:   static .a files built by build-linux-and-test.ps1 and placed in
 	#          libevent/linux/lib.  The build script clones libevent 2.2 from
-	#          GitHub and builds it with -DEVENT__DISABLE_OPENSSL=ON.
+	#          GitHub and builds it with OpenSSL support (HTTPS for HttpServer).
 	set(LIBEVENT_BUNDLED_INCLUDE "${CMAKE_SOURCE_DIR}/libevent/include")
 
 	if(WIN32)
 		if(CMAKE_BUILD_TYPE STREQUAL "Debug")
 			set(LIBEVENT_BUNDLED_LIBDIR "${CMAKE_SOURCE_DIR}/libevent/debug/lib")
-			set(LIBEVENT_LIBS eventd event_cored event_extrad)
+			set(LIBEVENT_LIBS eventd event_cored event_extrad event_openssld)
 		else()
 			set(LIBEVENT_BUNDLED_LIBDIR "${CMAKE_SOURCE_DIR}/libevent/lib")
-			set(LIBEVENT_LIBS event event_core event_extra)
+			set(LIBEVENT_LIBS event event_core event_extra event_openssl)
 		endif()
 		link_directories(${LIBEVENT_BUNDLED_LIBDIR})
 		set(LIBEVENT_LINK_LIBRARIES ${LIBEVENT_LIBS})
 	else()
 		set(LIBEVENT_BUNDLED_LIBDIR "${CMAKE_SOURCE_DIR}/libevent/linux/lib")
-		if(NOT EXISTS "${LIBEVENT_BUNDLED_LIBDIR}/libevent.a")
+		if(NOT EXISTS "${LIBEVENT_BUNDLED_LIBDIR}/libevent.a" OR NOT EXISTS "${LIBEVENT_BUNDLED_LIBDIR}/libevent_openssl.a")
 			message(FATAL_ERROR
-				"Bundled libevent 2.2 static libs not found at ${LIBEVENT_BUNDLED_LIBDIR}.\n"
+				"Bundled libevent 2.2 static libs (with OpenSSL support) not found at ${LIBEVENT_BUNDLED_LIBDIR}.\n"
 				"Run build-linux-and-test.ps1 once to build them, or run:\n"
 				"  bash build-libevent-linux.sh\n"
 				"from the repo root inside WSL.")
@@ -338,8 +360,11 @@ if(KITSUNE_HTTP)
 		set(LIBEVENT_LINK_LIBRARIES
 			"${LIBEVENT_BUNDLED_LIBDIR}/libevent.a"
 			"${LIBEVENT_BUNDLED_LIBDIR}/libevent_core.a"
-			"${LIBEVENT_BUNDLED_LIBDIR}/libevent_extra.a")
+			"${LIBEVENT_BUNDLED_LIBDIR}/libevent_extra.a"
+			"${LIBEVENT_BUNDLED_LIBDIR}/libevent_openssl.a")
 	endif()
+
+	find_package(OpenSSL REQUIRED)
 
 		target_sources(KitsuneEngine PRIVATE
 		src/modules/httpclient/LuaHttpClient.cpp src/modules/httpclient/LuaHttpClientMain.cpp
@@ -353,7 +378,7 @@ if(KITSUNE_HTTP)
 	target_compile_definitions(KitsuneEngine PRIVATE _CRT_SECURE_NO_WARNINGS)
 
 	target_include_directories(KitsuneEngine PRIVATE ${LIBEVENT_BUNDLED_INCLUDE})
-	target_link_libraries(KitsuneEngine PRIVATE CURL::libcurl ${LIBEVENT_LINK_LIBRARIES})
+	target_link_libraries(KitsuneEngine PRIVATE CURL::libcurl ${LIBEVENT_LINK_LIBRARIES} OpenSSL::SSL OpenSSL::Crypto)
 
 	message(STATUS "WebSocket support: enabled (bundled libevent 2.2)")
 endif()

@@ -1,31 +1,6 @@
 #include "mcp/LuaMCPHttp.h"
 #include <cstring>
 
-// Loopback checks
-
-// Length of the host that `s` starts with ("host", "host:port", "[v6]:port", "host/path").
-static size_t McpHttpHostLength(const char* s) {
-	if (*s == '[') {
-		const char* end = strchr(s, ']');
-		return end ? (size_t)(end - s) + 1 : strlen(s);
-	}
-	return strcspn(s, ":/");
-}
-
-static bool McpHttpHostIs(const char* host, size_t len, const char* expected) {
-	return strlen(expected) == len && strncmp(host, expected, len) == 0;
-}
-
-bool McpHttpIsLoopbackAddress(const char* address) {
-	if (strncmp(address, "http://", 7) == 0)
-		address += 7;
-	size_t len = McpHttpHostLength(address);
-	if (address[len] != ':')
-		return false;
-	// HttpServer.Listen can't bind a bracketed IPv6 host, so [::1] is not offered.
-	return McpHttpHostIs(address, len, "127.0.0.1") || McpHttpHostIs(address, len, "localhost");
-}
-
 #ifdef KITSUNE_HTTP
 
 #include "httpserver/LuaHttpServer.h"
@@ -55,7 +30,21 @@ enum {
 
 static int McpHttpPollStep(lua_State* L, LuaMcpServer* server);
 
-// A browser page served from anywhere else must not reach a local server (DNS rebinding).
+// Length of the host that `s` starts with ("host", "host:port", "[v6]:port", "host/path").
+static size_t McpHttpHostLength(const char* s) {
+	if (*s == '[') {
+		const char* end = strchr(s, ']');
+		return end ? (size_t)(end - s) + 1 : strlen(s);
+	}
+	return strcspn(s, ":/");
+}
+
+static bool McpHttpHostIs(const char* host, size_t len, const char* expected) {
+	return strlen(expected) == len && strncmp(host, expected, len) == 0;
+}
+
+// Without an API key, a browser page served from anywhere else must not reach
+// a local server (DNS rebinding).
 static bool McpHttpOriginIsLoopback(const char* origin) {
 	const char* host = strstr(origin, "://");
 	if (!host)
@@ -304,6 +293,23 @@ static int McpHttpHandlePost(lua_State* L, LuaMcpServer* server, LuaHttpRequest*
 	return MCP_HTTP_HANDLED;
 }
 
+// Compares in time that does not depend on where the strings differ.
+static bool McpHttpKeyMatches(const char* authorization, const std::string& key) {
+	static const char scheme[] = "Bearer ";
+	size_t            schemeLen = sizeof(scheme) - 1;
+	if (!authorization || strncmp(authorization, scheme, schemeLen) != 0)
+		return false;
+
+	const char* supplied    = authorization + schemeLen;
+	size_t      suppliedLen = strlen(supplied);
+	unsigned char diff = (suppliedLen != key.size()) ? 1 : 0;
+	for (size_t i = 0; i < key.size(); i++) {
+		unsigned char suppliedByte = (i < suppliedLen) ? (unsigned char)supplied[i] : 0;
+		diff |= suppliedByte ^ (unsigned char)key[i];
+	}
+	return diff == 0;
+}
+
 // Handles the HttpRequest at index 1. Same return value as McpHttpHandlePost.
 static int McpHttpHandleRequest(lua_State* L, LuaMcpServer* server) {
 	LuaHttpRequest* request = (LuaHttpRequest*)lua_touserdata(L, HT_REQUEST);
@@ -318,8 +324,10 @@ static int McpHttpHandleRequest(lua_State* L, LuaMcpServer* server) {
 		return MCP_HTTP_HANDLED;
 	}
 
-	const char* origin = McpHttpHeader(L, "origin");
-	if (origin && !McpHttpOriginIsLoopback(origin)) {
+	// With an API key the key is the protection, so a proxied or LAN page may call.
+	bool        keyRequired = !server->apiKey.empty();
+	const char* origin      = McpHttpHeader(L, "origin");
+	if (origin && !keyRequired && !McpHttpOriginIsLoopback(origin)) {
 		McpHttpSendError(L, 403, -32600, "Origin not allowed");
 		return MCP_HTTP_HANDLED;
 	}
@@ -327,13 +335,24 @@ static int McpHttpHandleRequest(lua_State* L, LuaMcpServer* server) {
 		McpHttpAllowOrigin(L, origin);
 
 	const char* method = request->method ? request->method : "";
+
+	// Browsers never attach credentials to a preflight.
+	if (strcmp(method, "OPTIONS") == 0) {
+		McpHttpHandlePreflight(L);
+		return MCP_HTTP_HANDLED;
+	}
+
+	if (keyRequired && !McpHttpKeyMatches(McpHttpHeader(L, "authorization"), server->apiKey)) {
+		McpHttpSetHeader(L, "WWW-Authenticate", "Bearer");
+		McpHttpSendError(L, 401, -32600, "Missing or invalid API key");
+		return MCP_HTTP_HANDLED;
+	}
+
 	if (strcmp(method, "POST") == 0)
 		return McpHttpHandlePost(L, server, request);
 
 	if (strcmp(method, "DELETE") == 0) {
 		McpHttpHandleDelete(L, server);
-	} else if (strcmp(method, "OPTIONS") == 0) {
-		McpHttpHandlePreflight(L);
 	} else {
 		// GET included: this server offers no SSE stream.
 		McpHttpSetHeader(L, "Allow", "POST, DELETE, OPTIONS");
@@ -469,7 +488,14 @@ static void McpHttpInstallOutputCapture(lua_State* L, int serverIdx) {
 int McpHttpStart(lua_State* L, LuaMcpServer* server) {
 	lua_pushcfunction(L, HttpServer_Listen);
 	lua_pushlstring(L, server->address.c_str(), server->address.size());
-	if (lua_pcall(L, 1, 2, 0) != LUA_OK || lua_isnil(L, -2)) {
+	lua_newtable(L);
+	if (!server->certFile.empty()) {
+		lua_pushlstring(L, server->certFile.c_str(), server->certFile.size());
+		lua_setfield(L, -2, "cert");
+		lua_pushlstring(L, server->keyFile.c_str(), server->keyFile.size());
+		lua_setfield(L, -2, "privatekey");
+	}
+	if (lua_pcall(L, 2, 2, 0) != LUA_OK || lua_isnil(L, -2)) {
 		// the error message is on top either way
 		lua_pushboolean(L, 0);
 		lua_insert(L, -2);
