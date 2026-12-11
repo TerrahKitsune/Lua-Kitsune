@@ -1,6 +1,6 @@
 # Lua-Kitsune
 
-A Lua 5.4 scripting engine with a large set of built-in modules for systems programming, networked services, data processing, media and local LLM inference. The engine is built around cooperative coroutines: many Lua scripts run concurrently on a single thread by yielding to each other, with no OS threads involved in normal operation.
+A Lua 5.5 scripting engine with a large set of built-in modules for systems programming, networked services, data processing, media and local LLM inference. The engine is built around cooperative coroutines: many Lua scripts run concurrently on a single thread by yielding to each other, with no OS threads involved in normal operation.
 
 It can be used in four ways:
 
@@ -15,7 +15,7 @@ It can be used in four ways:
 
 | Project | Kind | Description |
 |---|---|---|
-| **KitsuneEngine** | C++ DLL / shared library | The core. Embeds Lua 5.4, contains every built-in module and exposes the C API |
+| **KitsuneEngine** | C++ DLL / shared library | The core. Embeds Lua 5.5, contains every built-in module and exposes the C API |
 | **Kitsune** | C++ executable | Script runner for the engine, with optional [Dear ImGui](https://github.com/ocornut/imgui) + SDL2 bindings for immediate-mode GUI apps in Lua |
 | **KitsuneNet** | C# · .NET 10 | Managed bindings for embedding and driving the engine from .NET |
 | **SQLiteKitsuneExtension** | C++ DLL | SQLite loadable extension that runs Lua inside a SQLite connection, as scalar functions, aggregates and virtual tables |
@@ -114,7 +114,7 @@ kitsune [-e "expr"]... [script.lua] [args...]
 
 - Every `-e` expression is run in order, before the script.
 - With no script and no `-e`, `main.lua` in the current directory is run.
-- Arguments after the script are available both as `...` and in the standard `arg` table (`arg[-1]` = executable, `arg[0]` = script, `arg[1..n]` = arguments).
+- Arguments after the script are in the standard `arg` table (`arg[-1]` = executable, `arg[0]` = script, `arg[1..n]` = arguments). They are also in `...`, after the script path: `local scriptPath, first, second = ...`.
 
 ```bash
 kitsune -e "require('debugger').setup()" main.lua arg1 arg2
@@ -379,12 +379,41 @@ Managed bindings for `KitsuneEngine`:
 
 ### Windows
 
-Open `Kitsune.sln` in Visual Studio 2022 or later and build `x64` `Release` (or `Debug`). Some dependencies come from vcpkg (`vcpkg.json`); run `vcpkg install` from the repo root before the first build if prompted. The runner ends up in `x64\<Configuration>\Kitsune.exe`, next to `KitsuneEngine.dll` and the dependency DLLs.
+Prerequisites:
 
-To build from the command line with MSBuild, pass `SolutionDir` explicitly, because the project include paths depend on it:
+- Visual Studio 2022 or later with the C++ desktop workload. The C++ projects target toolset v143; on Visual Studio 2026 either install the MSVC v143 build tools component or build with `-p:PlatformToolset=v145`.
+- A NuGet restore for `librdkafka` (`packages.config`, restored into `packages\librdkafka.redist.2.12.0`). Visual Studio does it on build.
+- The .NET 10 SDK, only for `KitsuneNet` and its tests. Without it, build the C++ projects on their own.
+
+Nothing else is downloaded. The native dependencies are committed as headers plus prebuilt x64 libraries, and the C++ projects reference them by path from the repo root. vcpkg is not used by the build (`vcpkg.json` is not wired into the projects), so a missing library is a missing file in one of these folders, not a package to install:
+
+| Dependency | Headers | Release libraries | Debug libraries |
+|---|---|---|---|
+| OpenSSL | `OpenSSL\include` | `OpenSSL\libssl.lib`, `libcrypto.lib` | same |
+| libcurl | `curl\include` | `curl\lib\libcurl.lib` | same |
+| hiredis | `hiredis` | `hiredis\hiredis.lib`, `hiredis_ssl.lib` | same |
+| MySQL client | `mysql\include` | `mysql\libmysql.lib` | same |
+| libpq | `postgres\include` | `postgres\lib\libpq.lib` | same |
+| MongoDB C driver | `mongodb\include` | `mongodb\lib` (`mongoc2`, `bson2`, `utf8proc_static`) | `mongodb\debug\lib` |
+| libarchive (with bz2, lzma, zlib, zstd) | `libarchive\include` | `libarchive\lib` | `libarchive\debug\lib` |
+| libevent 2.2 | `libevent\include` | `libevent\lib` | `libevent\debug\lib` |
+| libwebp | `libwebp\include` | `libwebp\lib` | `libwebp\debug\lib` |
+| libavif (with dav1d, libyuv) | `libavif\include` | `libavif\lib` | `libavif\debug\lib` |
+| SDL2, SDL2_mixer (`Kitsune.exe` only) | `Kitsune\SDL2\include`, `Kitsune\SDL2_mixer\include` | `Kitsune\SDL2\lib\x64`, `Kitsune\SDL2_mixer\lib\x64` | same |
+| librdkafka | NuGet package | NuGet package | same |
+
+The SDL headers match SDL2 2.30.9 and SDL2_mixer 2.8.0 from the official libsdl-org development packages. Everything else (Lua, SQLite, DuckDB, libogg/libvorbis, libyaml, msgpack, pugixml, tomlc99, stb, dr_libs, nanosvg, Dear ImGui, litehtml and the root hash/compression sources) is compiled from source in the repo.
+
+The runtime DLLs are committed too, in the repo root, `mysql\`, `postgres\lib\` and `Kitsune\SDL2_mixer\lib\x64\`. A post-build step copies them, along with the librdkafka DLLs from the NuGet package, next to the built binaries.
+
+Open `Kitsune.sln` and build `x64` `Release` (or `Debug`). The runner ends up in `x64\<Configuration>\Kitsune.exe`, next to `KitsuneEngine.dll` and the dependency DLLs.
+
+To build from the command line with MSBuild, restore the NuGet package first, then build each C++ project with `SolutionDir` set explicitly, because the project include paths depend on it:
 
 ```bash
+msbuild KitsuneEngine.vcxproj -t:restore -p:RestorePackagesConfig=true -p:SolutionDir=C:\path\to\Lua-Kitsune\
 msbuild KitsuneEngine.vcxproj -p:Configuration=Release -p:Platform=x64 -p:SolutionDir=C:\path\to\Lua-Kitsune\
+msbuild Kitsune\Kitsune.vcxproj -p:Configuration=Release -p:Platform=x64 -p:SolutionDir=C:\path\to\Lua-Kitsune\
 ```
 
 Tests:
@@ -397,30 +426,46 @@ Build the native engine first. `dotnet` cannot build the referenced `.vcxproj` i
 
 ### Linux
 
+The Linux build uses CMake and takes its optional dependencies from system packages, found through `find_package` or pkg-config. Package names below are Ubuntu/Debian; the reference build runs on Ubuntu 26.04 under WSL.
+
+Base build (core engine and every module without an option below):
+
 ```bash
+sudo apt install g++ cmake pkg-config
 mkdir build && cd build
 cmake .. -DCMAKE_BUILD_TYPE=Release
 make -j$(nproc)
 ```
 
-Optional modules are off by default and can be switched on one at a time, or all together with `KITSUNE_ALL`:
+This produces `libKitsuneEngine.so` and the `kitsune` runner in `build/`.
 
-| Option | Requires |
-|---|---|
-| `KITSUNE_HTTP` | libcurl ≥ 7.86 with WebSocket support |
-| `KITSUNE_REDIS` | hiredis ≥ 1.0 with SSL |
-| `KITSUNE_MYSQL` | libmysqlclient ≥ 8.0 |
-| `KITSUNE_POSTGRES` | libpq |
-| `KITSUNE_KAFKA` | librdkafka ≥ 1.9 |
-| `KITSUNE_ARCHIVE` | libarchive ≥ 3.2 |
-| `KITSUNE_MONGO` | libmongoc 2.x (or 1.x ≥ 1.17) |
-| `KITSUNE_CERTIFICATE` | OpenSSL ≥ 3.0 |
-| `KITSUNE_WEBP` | libwebp with libwebpdemux (WebP decoding in `Image`) |
-| `KITSUNE_AVIF` | libavif with an AV1 decoder such as dav1d (AVIF decoding in `Image`) |
-| `KITSUNE_IMGUI` | SDL2 and OpenGL |
-| `KITSUNE_AUDIO` | SDL_mixer (needs `KITSUNE_IMGUI`) |
+Optional modules are off by default and can be switched on one at a time (`-DKITSUNE_HTTP=ON`), or all together except ImGui with `-DKITSUNE_ALL=ON`:
 
-`build-linux-and-test.ps1` builds and tests the Linux target.
+| Option | Requires | Ubuntu packages |
+|---|---|---|
+| `KITSUNE_HTTP` | libcurl ≥ 7.86 with WebSocket support, OpenSSL, libevent 2.2 (bundled) | `libcurl4-openssl-dev libssl-dev` |
+| `KITSUNE_REDIS` | hiredis ≥ 1.0 with SSL | `libhiredis-dev libssl-dev` |
+| `KITSUNE_MYSQL` | libmysqlclient ≥ 8.0 | `libmysqlclient-dev` |
+| `KITSUNE_POSTGRES` | libpq | `libpq-dev` |
+| `KITSUNE_KAFKA` | librdkafka ≥ 1.9 | `librdkafka-dev` |
+| `KITSUNE_ARCHIVE` | libarchive ≥ 3.2 | `libarchive-dev` |
+| `KITSUNE_MONGO` | libmongoc 2.x (or 1.x ≥ 1.17) | `libmongoc-dev` |
+| `KITSUNE_CERTIFICATE` | OpenSSL ≥ 3.0 | `libssl-dev` |
+| `KITSUNE_WEBP` | libwebp with libwebpdemux (WebP decoding in `Image`) | `libwebp-dev` |
+| `KITSUNE_AVIF` | libavif with an AV1 decoder such as dav1d (AVIF decoding in `Image`) | `libavif-dev` |
+| `KITSUNE_IMGUI` | SDL2, SDL_mixer and OpenGL (ImGui GUI and audio in the `kitsune` runner) | `libsdl2-dev libsdl2-mixer-dev libgl-dev` |
+
+Everything for `KITSUNE_ALL` in one go:
+
+```bash
+sudo apt install libssl-dev libcurl4-openssl-dev libhiredis-dev libmysqlclient-dev libpq-dev librdkafka-dev libarchive-dev libmongoc-dev libwebp-dev libavif-dev
+```
+
+Bundled libevent: `KITSUNE_HTTP` needs libevent 2.2 for WebSocket support (`event2/ws.h`), which most distributions don't ship yet. Prebuilt static libraries are committed in `libevent/linux/lib` with their generated config header in `libevent/linux/include`. If they are missing or need rebuilding, run `bash build-libevent-linux.sh` from the repo root; it clones libevent from GitHub and builds it with OpenSSL, so it needs `git`, `cmake` and `libssl-dev`.
+
+Everything else (Lua, SQLite, DuckDB, libogg/libvorbis, libyaml, msgpack, pugixml, tomlc99, stb, dr_libs, nanosvg and the root hash/compression sources) is compiled from source in the repo and needs no package.
+
+`build-linux-and-test.ps1` builds and tests the Linux target from Windows through WSL. It configures with `-DKITSUNE_ALL=ON`, builds the KitsuneNet tests on Windows and runs them inside WSL, so it needs the .NET 10 SDK on both sides (`dotnet-sdk-10.0` in WSL).
 
 ---
 

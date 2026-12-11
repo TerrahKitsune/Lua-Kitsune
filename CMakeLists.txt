@@ -545,20 +545,16 @@ if(KITSUNE_IMGUI)
 	add_subdirectory("${CMAKE_SOURCE_DIR}/Kitsune/litehtml" litehtml EXCLUDE_FROM_ALL)
 	set_target_properties(litehtml PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
-	# SDL2: use the pre-built binaries in SDL2/ (mirrors the hiredis/postgres pattern).
-	# On Linux, fall back to system SDL2 via pkg-config if the local folder is absent.
-	if(EXISTS "${CMAKE_SOURCE_DIR}/Kitsune/SDL2/include/SDL.h")
+	# SDL2: Windows uses the pre-built binaries in Kitsune/SDL2 (mirrors the hiredis/postgres
+	# pattern); that folder only holds Windows libraries, so Linux uses the system SDL2.
+	if(WIN32)
 		set(SDL2_INCLUDE_DIRS "${CMAKE_SOURCE_DIR}/Kitsune/SDL2/include")
-		if(WIN32)
-			set(SDL2_LIBRARIES "${CMAKE_SOURCE_DIR}/Kitsune/SDL2/lib/x64/SDL2.lib"
-							   "${CMAKE_SOURCE_DIR}/Kitsune/SDL2/lib/x64/SDL2main.lib")
-		else()
-			find_library(SDL2_LIB SDL2 PATHS "${CMAKE_SOURCE_DIR}/Kitsune/SDL2/lib" NO_DEFAULT_PATH)
-			set(SDL2_LIBRARIES ${SDL2_LIB})
-		endif()
+		set(SDL2_LIBRARIES "${CMAKE_SOURCE_DIR}/Kitsune/SDL2/lib/x64/SDL2.lib"
+						   "${CMAKE_SOURCE_DIR}/Kitsune/SDL2/lib/x64/SDL2main.lib")
 	else()
 		find_package(PkgConfig REQUIRED)
 		pkg_check_modules(SDL2 REQUIRED sdl2)
+		set(SDL2_LIBRARIES ${SDL2_LINK_LIBRARIES})
 	endif()
 
 	target_sources(kitsune PRIVATE
@@ -569,6 +565,13 @@ if(KITSUNE_IMGUI)
 		Kitsune/ImguiEnums_generated.cpp
 		Kitsune/Font.cpp
 		Kitsune/ImguiHtml.cpp
+		Kitsune/ImguiMarkdown.cpp
+		Kitsune/OpenGL.cpp
+		Kitsune/RenderLoop.cpp
+		Kitsune/ResourceCache.cpp
+		Kitsune/SDLInput.cpp
+		Kitsune/SDLWindow.cpp
+		Kitsune/Win32Console.cpp
 		Kitsune/Imgui/imgui.cpp
 		Kitsune/Imgui/imgui_draw.cpp
 		Kitsune/Imgui/imgui_tables.cpp
@@ -592,32 +595,19 @@ if(KITSUNE_IMGUI)
 		litehtml
 	)
 
-	# ── Optional SDL_mixer audio support (requires KITSUNE_IMGUI) ─────────────
-	option(KITSUNE_AUDIO "Build with audio support via SDL_mixer (requires KITSUNE_IMGUI)" OFF)
-	if(KITSUNE_AUDIO)
-		target_sources(kitsune PRIVATE Kitsune/SDLAudio.cpp)
-		target_compile_definitions(kitsune PRIVATE KITSUNE_IMGUI)
+	# ── SDL_mixer audio ───────────────────────────────────────────────────────
+	# Part of every ImGui build: the session and render loop call into SDLAudio
+	# unconditionally, as in the Windows vcxproj.
+	target_sources(kitsune PRIVATE Kitsune/SDLAudio.cpp)
 
-		if(WIN32)
-			# Expect pre-built SDL2_mixer binaries mirroring the SDL2 layout:
-			#   Kitsune/SDL2_mixer/include/SDL_mixer.h
-			#   Kitsune/SDL2_mixer/lib/x64/SDL2_mixer.lib
-			if(EXISTS "${CMAKE_SOURCE_DIR}/Kitsune/SDL2_mixer/include/SDL_mixer.h")
-				target_include_directories(kitsune PRIVATE
-					"${CMAKE_SOURCE_DIR}/Kitsune/SDL2_mixer/include")
-				target_link_libraries(kitsune PRIVATE
-					"${CMAKE_SOURCE_DIR}/Kitsune/SDL2_mixer/lib/x64/SDL2_mixer.lib")
-			else()
-				message(FATAL_ERROR
-					"KITSUNE_AUDIO requires SDL2_mixer. "
-					"Place SDL_mixer.h under Kitsune/SDL2_mixer/include/ and "
-					"SDL2_mixer.lib under Kitsune/SDL2_mixer/lib/x64/.")
-			endif()
-		else()
-			find_package(PkgConfig REQUIRED)
-			pkg_check_modules(SDL2_MIXER REQUIRED SDL2_mixer)
-			target_include_directories(kitsune PRIVATE ${SDL2_MIXER_INCLUDE_DIRS})
-			target_link_libraries(kitsune PRIVATE ${SDL2_MIXER_LINK_LIBRARIES})
-		endif()
+	if(WIN32)
+		target_include_directories(kitsune PRIVATE
+			"${CMAKE_SOURCE_DIR}/Kitsune/SDL2_mixer/include")
+		target_link_libraries(kitsune PRIVATE
+			"${CMAKE_SOURCE_DIR}/Kitsune/SDL2_mixer/lib/x64/SDL2_mixer.lib")
+	else()
+		pkg_check_modules(SDL2_MIXER REQUIRED SDL2_mixer)
+		target_include_directories(kitsune PRIVATE ${SDL2_MIXER_INCLUDE_DIRS})
+		target_link_libraries(kitsune PRIVATE ${SDL2_MIXER_LINK_LIBRARIES})
 	endif()
 endif()

@@ -73,7 +73,7 @@ Frame and high-resolution timing. Safe to call at any point inside `renderFn`.
 
 ### SDL.Audio
 
-Audio playback via SDL_mixer. Requires the engine to be compiled with `KITSUNE_AUDIO`. All functions require an active session (called after `Imgui.Start`). Audio ids (`luaId`) are stable integers assigned by the resource cache.
+Audio playback via SDL_mixer, part of every ImGui build. All functions require an active session (called after `Imgui.Start`). Audio ids (`luaId`) are stable integers assigned by the resource cache.
 
 Sound effects (`SDL.Audio.Load`) are decoded fully into memory as `Mix_Chunk` and played on mixer channels. Music (`SDL.Audio.LoadMusic`) is streamed from memory as `Mix_Music` — only one music track plays at a time.
 

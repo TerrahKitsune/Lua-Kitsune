@@ -376,6 +376,15 @@ build/
 
 # Visual Studio build output — regenerated on every build
 x64/
+# Prebuilt SDL import libraries that Kitsune.vcxproj links against
+!Kitsune/SDL2/lib/x64/
+!Kitsune/SDL2_mixer/lib/x64/
+# Prebuilt Debug libraries that KitsuneEngine.vcxproj links against
+!libarchive/debug/
+!libevent/debug/
+!libwebp/debug/
+!libavif/debug/
+!mongodb/debug/
 
 # vcpkg installed packages — restored locally by vcpkg, not committed
 vcpkg_installed/

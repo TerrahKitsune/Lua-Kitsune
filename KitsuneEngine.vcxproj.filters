@@ -1173,6 +1173,9 @@
     <ClInclude Include="src\modules\duckdb\LuaDuckDBMain.h">
       <Filter>Modules\duckdb</Filter>
     </ClInclude>
+    <ClInclude Include="src\modules\duckdb\LuaDuckDBMsvcCompat.h">
+      <Filter>Modules\duckdb</Filter>
+    </ClInclude>
     <ClInclude Include="DuckDB\duckdb.h">
       <Filter>DuckDB</Filter>
     </ClInclude>

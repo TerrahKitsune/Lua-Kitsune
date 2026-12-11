@@ -284,7 +284,7 @@
       <TreatWarningAsError>false</TreatWarningAsError>
       <AdditionalOptions>/bigobj /wd4146 /wd4996 %(AdditionalOptions)</AdditionalOptions>
       <PreprocessorDefinitions>DUCKDB_STATIC_BUILD;WIN32_LEAN_AND_MEAN;_SILENCE_STDEXT_ARR_ITERS_DEPRECATION_WARNING;_SILENCE_ALL_MS_EXT_DEPRECATION_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
-      <ForcedIncludeFiles>$(SolutionDir)DuckDB\duckdb_win32_preamble.h</ForcedIncludeFiles>
+      <ForcedIncludeFiles>$(SolutionDir)DuckDB\duckdb_win32_preamble.h;$(SolutionDir)src\modules\duckdb\LuaDuckDBMsvcCompat.h</ForcedIncludeFiles>
     </ClCompile>
     <ClCompile Include="src\modules\mysql\LuaMySQL.cpp" />
     <ClCompile Include="md5.c" />
@@ -461,6 +461,7 @@
     <ClInclude Include="src\modules\sqlite\LuaSQLiteMain.h" />
     <ClInclude Include="src\modules\duckdb\LuaDuckDB.h" />
     <ClInclude Include="src\modules\duckdb\LuaDuckDBMain.h" />
+    <ClInclude Include="src\modules\duckdb\LuaDuckDBMsvcCompat.h" />
     <ClInclude Include="DuckDB\duckdb.h" />
     <ClInclude Include="src\modules\mysql\LuaMySQL.h" />
     <ClInclude Include="src\modules\postgres\LuaPostgres.h" />
